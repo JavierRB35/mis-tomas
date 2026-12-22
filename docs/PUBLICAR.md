@@ -17,13 +17,13 @@ cd C:\Users\cjrui\REPOS\MisTomas
 
 ## Camino corto: el asistente
 
-Hace los pasos 1, 3 y 4 en unos minutos. Solo tienes que elegir la contraseña y pegar el permiso de GitHub:
+Hace los pasos 1 y 4 en un minuto. Solo tienes que elegir la contraseña:
 
 ```powershell
 pwsh -ExecutionPolicy Bypass -File C:\Users\cjrui\REPOS\MisTomas\scripts\preparar_firma.ps1
 ```
 
-Se puede repetir: si la clave ya existe, usa esa y no la cambia. También sirve para renovar el permiso cuando caduque. Al acabar, copia el archivo de la clave a dos sitios fuera del ordenador y sigue en el paso 5.
+Se puede repetir: si la clave ya existe, usa esa y no la cambia. Al acabar, copia el archivo de la clave a dos sitios fuera del ordenador y sigue en el paso 5.
 
 ## 1. Crear la clave de firma
 
@@ -73,7 +73,9 @@ Antes del `commit`, mira la lista que enseña `git status`: no debe aparecer nin
 
 Recomendable: en `mis-tomas-updates`, entra en **Settings → General → Releases** y activa **Enable release immutability** si aparece. Así GitHub tampoco deja cambiar una versión ya publicada.
 
-## 3. Crear el permiso para publicar
+## 3. Crear el permiso para publicar (opcional)
+
+Sin este permiso, GitHub prueba, compila y firma cada versión, y el último paso se da desde el ordenador (punto 7 del paso 5). Con él, GitHub lo hace todo, pero hay que renovarlo cada año. Si lo quieres, el asistente te guía añadiendo `-ConPermiso` al final de su línea. A mano es así:
 
 El repositorio del código necesita un permiso (un «token») para dejar las APK en el de descargas.
 
@@ -93,7 +95,7 @@ Se guardan en el repositorio **del código**, `mis-tomas`. Aunque sea público, 
 | `STORE_PASSWORD` | Secreto | La contraseña del paso 1 |
 | `KEY_ALIAS` | Secreto | `mistomas` (el nombre puesto en `-alias`) |
 | `KEY_PASSWORD` | Secreto | La misma contraseña del paso 1 |
-| `UPDATES_TOKEN` | Secreto | El token del paso 3 |
+| `UPDATES_TOKEN` | Secreto (opcional) | El token del paso 3 |
 | `SIGNING_CERT_SHA256` | Variable | La huella de tu clave. No es secreta: sirve para comprobar que se firma con la buena |
 
 El archivo de la clave pasa directamente a GitHub, sin quedar en el portapapeles:
@@ -108,6 +110,11 @@ Los demás los pregunta uno a uno. Pega el valor y pulsa Intro; no se ve al escr
 gh secret set STORE_PASSWORD --repo JavierRB35/mis-tomas
 gh secret set KEY_ALIAS --repo JavierRB35/mis-tomas
 gh secret set KEY_PASSWORD --repo JavierRB35/mis-tomas
+```
+
+Y, solo si hiciste el paso 3:
+
+```powershell
 gh secret set UPDATES_TOKEN --repo JavierRB35/mis-tomas
 ```
 
@@ -123,7 +130,7 @@ Copia lo que sale detrás de `SHA256:` (parejas de letras y números separadas p
 gh variable set SIGNING_CERT_SHA256 --repo JavierRB35/mis-tomas
 ```
 
-Comprueba que están los cinco secretos y la variable:
+Comprueba que están los cuatro secretos (cinco con el permiso) y la variable:
 
 ```powershell
 gh secret list --repo JavierRB35/mis-tomas
@@ -156,7 +163,7 @@ Ejemplo con la `0.2.0`. Para la primera, `0.1.0`, el número y los cambios ya es
 
    Si aún no hay diferencias entre `develop` y `main` (la primera vez), GitHub dirá que no hay nada que unir: sigue con el punto 5.
 
-5. Pon la etiqueta. **Esto es lo que publica la versión:**
+5. Pon la etiqueta. Esto pone en marcha la publicación:
 
    ```powershell
    git switch main
@@ -165,8 +172,15 @@ Ejemplo con la `0.2.0`. Para la primera, `0.1.0`, el número y los cambios ya es
    git push origin v0.2.0
    ```
 
-6. Míralo en la pestaña **Actions** de `mis-tomas`, en «Publicar versión». Cuando los cuatro pasos están en verde, los teléfonos ya pueden verla.
-7. Vuelve a la rama de trabajo con `git switch develop`.
+6. Míralo en la pestaña **Actions** de `mis-tomas`, en «Publicar versión». Tienen que salir en verde «Comprobar», «Migraciones, tests y lint» y «Compilar y firmar».
+7. Publica lo que GitHub ha firmado. **Aquí es cuando los teléfonos pueden verla.** Con el permiso del paso 3 no hace falta: lo hace GitHub solo.
+
+   ```powershell
+   & "C:\Program Files\Git\bin\bash.exe" scripts/publicar.sh v0.2.0
+   ```
+
+   Tiene que acabar diciendo «Publicada la versión 0.2.0 y comprobada su descarga».
+8. Vuelve a la rama de trabajo con `git switch develop`.
 
 La primera vez, instala la app en cada teléfono desde esta página, tocando el archivo `.apk`:
 <https://github.com/JavierRB35/mis-tomas-updates/releases/latest>
@@ -188,14 +202,14 @@ Mientras falle antes de «Publicar en el canal público», los teléfonos no ven
 | En el canal ya existe v… | Hay una versión igual o más nueva, aunque la retiraras. Usa un número mayor que todas |
 | No se pudo consultar la versión publicada | Suele ser un fallo pasajero de internet. Espera un rato y pulsa **Re-run failed jobs** |
 | Hay versiones publicadas, pero no se encuentra su latest.json | Alguien publicó o borró algo a mano en `mis-tomas-updates`. No sigas sin aclararlo |
-| Error 401 o 403 en «Publicar» | El token ha caducado o le falta permiso. Repite el paso 3, guarda `UPDATES_TOKEN` y pulsa **Re-run failed jobs** |
+| Error 401 o 403 en «Publicar» | El token ha caducado o le falta permiso. Repite el paso 3, guarda `UPDATES_TOKEN` y pulsa **Re-run failed jobs**, o bórralo y publica desde el ordenador |
 | Lo subido no coincide con lo compilado | No se ha publicado. Pulsa **Re-run failed jobs** |
 | Tests, lint o migraciones en rojo | Hay un error en la app. Se corrige en `develop` y se publica con un número nuevo |
 
 También puedes reintentar una etiqueta que ya existe, desde el principio:
 
 ```powershell
-gh workflow run release.yml --repo JavierRB35/mis-tomas -f tag=v0.2.0
+gh workflow run release.yml --repo JavierRB35/mis-tomas --ref v0.2.0 -f tag=v0.2.0
 ```
 
 ### Quitar una etiqueta

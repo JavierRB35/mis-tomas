@@ -23,7 +23,6 @@ concurrency:
 
 env:
   TAG: ${{ inputs.tag || github.ref_name }}
-  CANAL: JavierRB35/mis-tomas-updates
   URL_LATEST: https://github.com/JavierRB35/mis-tomas-updates/releases/latest/download/latest.json
 
 jobs:
@@ -34,9 +33,10 @@ jobs:
     outputs:
       commit: ${{ steps.origen.outputs.commit }}
       version: ${{ steps.version.outputs.version }}
-      primera: ${{ steps.version.outputs.primera }}
+      permiso: ${{ steps.ajustes.outputs.permiso }}
     steps:
       - name: Forma del tag y ajustes del repositorio
+        id: ajustes
         env:
           CERTIFICADO: ${{ vars.SIGNING_CERT_SHA256 }}
           # Solo se mira si están puestos; aquí no llega su contenido.
@@ -57,12 +57,14 @@ jobs:
             falta=1
           fi
           for par in "KEYSTORE_BASE64=$HAY_KEYSTORE" "STORE_PASSWORD=$HAY_STORE_PASSWORD" \
-                     "KEY_ALIAS=$HAY_KEY_ALIAS" "KEY_PASSWORD=$HAY_KEY_PASSWORD" "UPDATES_TOKEN=$HAY_UPDATES_TOKEN"; do
+                     "KEY_ALIAS=$HAY_KEY_ALIAS" "KEY_PASSWORD=$HAY_KEY_PASSWORD"; do
             if [ "${par#*=}" != true ]; then
               echo "::error::Falta el secreto ${par%%=*} (docs/PUBLICAR.md, paso 4)."
               falta=1
             fi
           done
+          # Sin UPDATES_TOKEN se compila y se firma igual; se publica desde el ordenador con scripts/publicar.sh.
+          echo "permiso=$HAY_UPDATES_TOKEN" >> "$GITHUB_OUTPUT"
           exit "$falta"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -192,92 +194,19 @@ jobs:
   publicar:
     name: Publicar en el canal público
     needs: [comprobar, firmar]
+    if: needs.comprobar.outputs.permiso == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    permissions: {} # Aquí solo se usa UPDATES_TOKEN, que no da acceso al repositorio del código.
-    env:
-      VERSION: ${{ needs.comprobar.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.comprobar.outputs.commit }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: canal
           path: canal
-      - name: Publicar
+      - name: Publicar y comprobar la descarga
         env:
           GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
-          PRIMERA: ${{ needs.comprobar.outputs.primera }}
-        run: |
-          set -euo pipefail
-          apk="canal/MisTomas-v$VERSION.apk"
-          test -s "$apk"
-          test -s canal/latest.json
-
-          # Nunca se sustituye una versión publicada. Un borrador sí: es un intento que quedó a medias.
-          gh api --paginate "repos/$CANAL/releases?per_page=100" \
-            --jq '.[] | [.id, .draft, .tag_name] | @tsv' > releases.tsv
-          gh api --paginate "repos/$CANAL/git/matching-refs/tags/$TAG" --jq '.[].ref' > tags.txt
-          if grep -qxF "refs/tags/$TAG" tags.txt; then
-            echo "::error::$TAG ya se publicó. Sube la versión y publica con un número nuevo."
-            exit 1
-          fi
-          # Mayor que todas las que han existido, también las retiradas: un teléfono que tenga una de ellas no
-          # aceptaría un número menor. También frena un «Re-run» de una versión que ya se quedó vieja.
-          codigo="$(jq -r .versionCode canal/latest.json)"
-          gh api --paginate "repos/$CANAL/git/matching-refs/tags/v" --jq '.[].ref' > todas.txt
-          nueva="$(sed -nE 's#^refs/tags/v([0-9]+)\.([0-9]+)\.([0-9]+)$#\1 \2 \3#p' todas.txt |
-            awk -v c="$codigo" '$1*10000+$2*100+$3 >= c {n="v"$1"."$2"."$3} END {print n}')"
-          if [ -n "$nueva" ]; then
-            echo "::error::En el canal ya existe $nueva, igual o más nueva que esta. Publica con un número mayor."
-            exit 1
-          fi
-          if [ "$PRIMERA" = true ] && cut -f2 releases.tsv | grep -qx false; then
-            echo "::error::Hay versiones publicadas, pero no se encuentra su latest.json. Revisa el canal antes de seguir."
-            exit 1
-          fi
-          while IFS=$'\t' read -r id borrador nombre; do
-            if [ "$borrador" = true ] && [ "$nombre" = "$TAG" ]; then
-              gh api -X DELETE "repos/$CANAL/releases/$id"
-            fi
-          done < releases.tsv
-
-          # En borrador los teléfonos no ven nada, así que nunca encuentran una versión a medio subir.
-          jq -r .changelog_es canal/latest.json > notas.md
-          gh release create "$TAG" "$apk" canal/latest.json --repo "$CANAL" --draft \
-            --title "Mis Tomas $VERSION" --notes-file notas.md
-
-          gh api --paginate "repos/$CANAL/releases?per_page=100" \
-            --jq '.[] | select(.draft and .tag_name == env.TAG) | .id' > borrador.txt
-          id="$(cat borrador.txt)"
-          if [[ ! "$id" =~ ^[0-9]+$ ]]; then
-            echo "::error::No se encuentra el borrador recién creado."
-            exit 1
-          fi
-          gh api "repos/$CANAL/releases/$id" \
-            --jq '.assets[] | select(.state == "uploaded") | "\(.digest)  \(.name)"' | sort > subidos.txt
-          (cd canal && sha256sum -- * | sed -E 's/^([0-9a-f]+) [ *]/sha256:\1  /') | sort > esperados.txt
-          if ! diff esperados.txt subidos.txt; then
-            echo "::error::Lo subido no coincide con lo compilado. Se queda en borrador; vuelve a lanzar la publicación."
-            exit 1
-          fi
-
-          gh api -X PATCH "repos/$CANAL/releases/$id" -F draft=false -f make_latest=true --jq .html_url
-      # Como lo haría un teléfono: sin contraseñas y desde la dirección pública.
-      - name: Descargar lo publicado y comprobarlo
-        run: |
-          set -euo pipefail
-          for intento in 1 2 3 4 5 6 7 8 9 10; do
-            if curl -fsSL --max-time 60 -o publicado.json "$URL_LATEST" && cmp -s publicado.json canal/latest.json; then
-              break
-            fi
-            if [ "$intento" = 10 ]; then
-              echo "::error::$TAG está publicada, pero la dirección pública no la ofrece (docs/PUBLICAR.md, Si algo falla)."
-              exit 1
-            fi
-            sleep 15
-          done
-          curl -fsSL --retry 5 --retry-all-errors --max-time 300 -o publicada.apk "$(jq -r .apkUrl publicado.json)"
-          if ! echo "$(jq -r .sha256 publicado.json)  publicada.apk" | sha256sum --check; then
-            echo "::error::La APK publicada no es la que se compiló (docs/PUBLICAR.md, Si algo falla)."
-            exit 1
-          fi
-          echo "### Publicada la versión $VERSION" >> "$GITHUB_STEP_SUMMARY"
+        run: bash scripts/publicar.sh "$TAG" canal
