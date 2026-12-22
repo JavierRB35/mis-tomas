@@ -6,7 +6,7 @@ Hay dos repositorios en GitHub:
 
 | Repositorio | Quién lo ve | Qué contiene |
 | --- | --- | --- |
-| `JavierRB35/mis-tomas` | Solo tú (privado) | El código |
+| `JavierRB35/mis-tomas` | Todo el mundo (público) | El código. Nunca pongas aquí claves, contraseñas ni datos reales de nadie |
 | `JavierRB35/mis-tomas-updates` | Todo el mundo (público) | Solo las APK firmadas, para que los teléfonos puedan descargarlas |
 
 Los comandos se escriben en PowerShell, dentro de la carpeta del proyecto:
@@ -41,7 +41,7 @@ Ahora mismo, antes de seguir:
 
 ```powershell
 gh auth status
-gh repo create JavierRB35/mis-tomas --private
+gh repo create JavierRB35/mis-tomas --public
 gh repo create JavierRB35/mis-tomas-updates --public --add-readme --description "Descargas de la app Mis Tomas"
 ```
 
@@ -65,7 +65,7 @@ Recomendable: en `mis-tomas-updates`, entra en **Settings → General → Releas
 
 ## 3. Crear el permiso para publicar
 
-El repositorio privado necesita un permiso (un «token») para dejar las APK en el público.
+El repositorio del código necesita un permiso (un «token») para dejar las APK en el de descargas.
 
 1. En GitHub, pulsa tu foto → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
 2. Nombre: `mis-tomas-publicar`. Caducidad: la que prefieras, hasta un año. **Apunta la fecha en el calendario**: cuando caduque habrá que repetir este paso.
@@ -75,7 +75,7 @@ El repositorio privado necesita un permiso (un «token») para dejar las APK en 
 
 ## 4. Guardar los secretos y la variable
 
-Se guardan en el repositorio **privado**. GitHub los cifra y no los vuelve a enseñar.
+Se guardan en el repositorio **del código**, `mis-tomas`. Aunque sea público, GitHub los cifra y no se los enseña a nadie.
 
 | Nombre | Tipo | Qué es |
 | --- | --- | --- |
@@ -161,7 +161,7 @@ Ejemplo con la `0.2.0`. Para la primera, `0.1.0`, el número y los cambios ya es
 La primera vez, instala la app en cada teléfono desde esta página, tocando el archivo `.apk`:
 <https://github.com/JavierRB35/mis-tomas-updates/releases/latest>
 
-El archivo `.aab` (solo serviría para Google Play) no se publica: queda 90 días en la ejecución de **Actions** del repositorio privado, en `privado-aab`.
+El archivo `.aab` (solo serviría para Google Play) no se publica en las descargas: queda 90 días en la ejecución de **Actions** de `mis-tomas`, en `aab-y-mapping`. Como el repositorio es público, cualquiera con cuenta de GitHub puede bajarlo; no contiene claves ni datos de nadie.
 
 ## 6. Si algo falla
 
