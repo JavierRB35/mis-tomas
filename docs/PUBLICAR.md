@@ -15,6 +15,16 @@ Los comandos se escriben en PowerShell, dentro de la carpeta del proyecto:
 cd C:\Users\cjrui\REPOS\MisTomas
 ```
 
+## Camino corto: el asistente
+
+Hace los pasos 1, 3 y 4 en unos minutos. Solo tienes que elegir la contraseña y pegar el permiso de GitHub:
+
+```powershell
+pwsh -ExecutionPolicy Bypass -File C:\Users\cjrui\REPOS\MisTomas\scripts\preparar_firma.ps1
+```
+
+Se puede repetir: si la clave ya existe, usa esa y no la cambia. También sirve para renovar el permiso cuando caduque. Al acabar, copia el archivo de la clave a dos sitios fuera del ordenador y sigue en el paso 5.
+
 ## 1. Crear la clave de firma
 
 La clave demuestra a los teléfonos que una actualización es tuya.
