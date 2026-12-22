@@ -18,7 +18,7 @@ Copia esta tabla para cada versión que pruebes.
 | Casos con fallo (número) | | | |
 | ¿Se puede entregar? | | | |
 
-**No se entrega** si falla alguno de los casos 1 a 20 o 23 a 30.
+**No se entrega** si falla alguno de los casos 1 a 20, 23 a 30 o 32.
 
 ## Preparar cada teléfono
 
@@ -293,7 +293,7 @@ adb shell pm revoke es.jrb.mistomas android.permission.POST_NOTIFICATIONS
 #### 20. Deshacer
 
 - **Pasos:** Marca una toma por error y deshazla. Repite cerrando y abriendo la app.
-- **Tiene que pasar:** La toma vuelve a estar pendiente, y las existencias, como antes. Si aún toca, el aviso vuelve.
+- **Tiene que pasar:** La toma vuelve a estar pendiente, y las existencias, como antes. La pantalla de aviso no se cierra al deshacer. Si aún toca y no se contesta, vuelve a sonar pasados los minutos elegidos para «Recordar más tarde».
 - **Margen:** No se aplica.
 
 - [ ] Samsung:
@@ -370,7 +370,7 @@ adb shell settings put system font_scale 1.0   # volver a la normalidad
 #### 27. Copia y restauración en otro móvil
 
 - **Pasos:** Haz una copia con contraseña y pásala a otro teléfono con la app recién instalada. Prueba primero una contraseña equivocada y luego la buena.
-- **Tiene que pasar:** Con la equivocada, lo dice y no cambia nada. Con la buena, aparecen todos los pacientes, medicinas e historial, y suena una toma creada para 10 minutos después sin tocar nada más.
+- **Tiene que pasar:** Con la equivocada, lo dice y no cambia nada. Con la buena, aparecen todos los pacientes, medicinas e historial, y suena una toma creada para 10 minutos después sin tocar nada más. La app dice de cuándo es la copia. Lo que ya había tocado y no estaba contestado sale «Sin marcar» y no se ofrece para tomar.
 - **Margen:** 1 minuto.
 
 - [ ] Samsung:
@@ -402,7 +402,7 @@ adb shell settings put system font_scale 1.0   # volver a la normalidad
 #### 30. Batería agotada
 
 - **Pasos:** Deja que se apague por falta de batería, con una toma en medio. Cárgalo, enciéndelo y desbloquéalo.
-- **Tiene que pasar:** Avisa de la toma pendiente, y las siguientes llegan a su hora.
+- **Tiene que pasar:** Si el teléfono pide PIN, ya antes de escribirlo sale «Es la hora de una medicina». Al desbloquear se ve cuál es, y las siguientes llegan a su hora. Fíjate en si arrancó con la fecha mal y se puso en hora solo: también entonces tiene que avisar.
 - **Margen:** 2 minutos tras desbloquear.
 
 - [ ] Samsung:
@@ -424,6 +424,16 @@ adb shell am force-stop es.jrb.mistomas
 - [ ] Pixel:
 
 Quitar la app de Recientes (caso 4) no es lo mismo que forzar su detención (caso 31). En algunos teléfonos, la suspensión profunda o los «limpiadores» de memoria sí hacen algo parecido a forzarla: por eso importan los ajustes de cada marca.
+
+#### 32. Apagar la pantalla con el aviso flotante
+
+- **Pasos:** Con el teléfono en uso, espera a que salga el aviso como una tarjeta arriba. Sin tocarla, apaga la pantalla. No contestes.
+- **Tiene que pasar:** La notificación sigue ahí. Puede que la pantalla se encienda sin abrir el aviso: es cosa de Android. A los 10 minutos vuelve a sonar.
+- **Margen:** 1 minuto.
+
+- [ ] Samsung:
+- [ ] Xiaomi:
+- [ ] Pixel:
 
 ## Preparar la descarga corrupta
 

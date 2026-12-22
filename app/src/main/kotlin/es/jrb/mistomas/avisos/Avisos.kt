@@ -98,13 +98,15 @@ class Avisos(private val app: App) {
          */
         private fun memoria(c: Context) = c.createDeviceProtectedStorageContext().getSharedPreferences("avisos", Context.MODE_PRIVATE)
 
-        /** [encendido]: el teléfono acaba de arrancar; si se pasó una hora estando apagado, se avisa ahora. */
-        fun reprogramarSinDesbloquear(c: Context, encendido: Boolean) {
+        /**
+         * Sin desbloquear sólo se sabe a qué horas toca. Las que ya han pasado y siguen en la lista no han sonado: el
+         * teléfono estaba apagado, o arrancó con el reloj mal y se acaba de poner en hora. Se avisan una vez y salen de ella.
+         */
+        fun avanzarSinDesbloquear(c: Context) {
             val ahora = System.currentTimeMillis()
-            val horas = memoria(c).getString(HORAS, "").orEmpty().split(",").mapNotNull { it.toLongOrNull() }
-            val ultimo = memoria(c).getLong(ULTIMO, ahora)
-            if (encendido && horas.any { it > ultimo && it <= ahora && it > ahora - Agenda.MARGEN_DESPUES.toMillis() }) Notificaciones.avisarSinDesbloquear(c)
-            programar(c, horas.filter { it > ahora }, null)
+            val (pasadas, futuras) = memoria(c).getString(HORAS, "").orEmpty().split(",").mapNotNull { it.toLongOrNull() }.partition { it <= ahora }
+            if (pasadas.any { it > ahora - Agenda.MARGEN_DESPUES.toMillis() }) Notificaciones.avisarSinDesbloquear(c)
+            programar(c, futuras, null)
         }
 
         private fun programar(c: Context, instantes: List<Long>, limite: Long?) {
@@ -150,7 +152,7 @@ class AvisoReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val app = c.applicationContext as App
         if (app.desbloqueado) enSegundoPlano(c) { it.avisos.procesar() }
-        else if (i.action == null) Notificaciones.avisarSinDesbloquear(c)
+        else Avisos.avanzarSinDesbloquear(c)
     }
 }
 
@@ -163,10 +165,10 @@ class SistemaReceiver : BroadcastReceiver() {
 
     override fun onReceive(c: Context, i: Intent) {
         if (i.action !in esperadas) return
-        if (!(c.applicationContext as App).desbloqueado) Avisos.reprogramarSinDesbloquear(c, i.action == Intent.ACTION_LOCKED_BOOT_COMPLETED)
+        if (!(c.applicationContext as App).desbloqueado) Avisos.avanzarSinDesbloquear(c)
         else enSegundoPlano(c) {
-            Notificaciones.quitarSinDesbloquear(c)
             it.ponerEnMarcha(reponer = i.action == Intent.ACTION_BOOT_COMPLETED || i.action == Intent.ACTION_MY_PACKAGE_REPLACED)
+            Notificaciones.quitarSinDesbloquear(c)
         }
     }
 }

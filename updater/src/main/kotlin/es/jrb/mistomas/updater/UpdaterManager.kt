@@ -35,15 +35,15 @@ private const val MAX_MANIFEST_BYTES = 64 * 1024
 private const val APK_MIME = "application/vnd.android.package-archive"
 
 private const val CHECK_FAILED =
-    "No se ha podido mirar si hay una versión nueva. Comprueba que tienes internet e inténtalo más tarde."
+    "No se ha podido mirar si hay una versión nueva. Compruebe que tiene internet e inténtelo más tarde."
 private const val BAD_MANIFEST =
-    "Ahora mismo no se puede saber si hay una versión nueva. Inténtalo otro día."
+    "Ahora mismo no se puede saber si hay una versión nueva. Inténtelo otro día."
 private const val DOWNLOAD_FAILED =
-    "No se ha podido descargar la versión nueva. Comprueba que tienes internet y espacio libre, e inténtalo otra vez."
+    "No se ha podido descargar la versión nueva. Compruebe que tiene internet y espacio libre, e inténtelo otra vez."
 private const val BAD_DOWNLOAD =
-    "La versión descargada no es correcta y se ha borrado por seguridad. Puedes seguir usando la aplicación e intentarlo más tarde."
+    "La versión descargada no es correcta y se ha borrado por seguridad. Puede seguir usando la aplicación e intentarlo más tarde."
 private const val INSTALLER_FAILED =
-    "No se ha podido abrir el instalador del teléfono. Puedes seguir usando la aplicación e intentarlo más tarde."
+    "No se ha podido abrir el instalador del teléfono. Puede seguir usando la aplicación e intentarlo más tarde."
 
 /**
  * Busca, descarga, comprueba y ofrece instalar versiones nuevas.

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import es.jrb.mistomas.avisos.Avisos
 import es.jrb.mistomas.avisos.Notificaciones
 import es.jrb.mistomas.data.Estado
 import es.jrb.mistomas.data.HoraDosis
@@ -34,6 +35,22 @@ class AvisosTest {
 
     private suspend fun alta(p: Long, n: String, min: Int) = app.repo.guardarMedicamento(
         Medicamento(pacienteId = p, nombre = n), Pauta(pacienteId = p, medicamentoId = 0, horas = listOf(HoraDosis(min, 1.0)), ancla = ahora.toLocalDate().toString(), desde = ""), false)
+
+    @Test fun `sin desbloquear, la hora que el reloj se ha saltado se avisa una sola vez`() {
+        val m = app.createDeviceProtectedStorageContext().getSharedPreferences("avisos", Context.MODE_PRIVATE)
+        fun generico() = nm.activeNotifications.count { it.notification.extras.getString("android.title") == "Es la hora de una medicina" }
+        val t = System.currentTimeMillis(); val futura = t + 3_600_000
+        m.edit().putString("horas", "${t - 7 * 3_600_000},$futura").commit()
+        Avisos.avanzarSinDesbloquear(app)
+        assertEquals("de hace siete horas ya no se avisa", 0, generico())
+        m.edit().putString("horas", "${t - 60_000},$futura").commit()
+        Avisos.avanzarSinDesbloquear(app)
+        assertEquals(1, generico())
+        assertEquals("queda sólo lo que falta por sonar", "$futura", m.getString("horas", ""))
+        nm.cancelAll(); Avisos.avanzarSinDesbloquear(app)
+        assertEquals("no se repite con cada ajuste del reloj", 0, generico())
+        assertTrue(shadowOf(am).scheduledAlarms.isNotEmpty())
+    }
 
     @Test fun `suena una vez por persona y hora, y calla al contestar`() = runBlocking {
         val pilar = app.repo.guardarPaciente(Paciente(nombre = "Pilar")); val jose = app.repo.guardarPaciente(Paciente(nombre = "José"))

@@ -120,7 +120,8 @@ private fun CerrarCuidador(nav: NavHostController, inicio: () -> Unit) {
     var salida by rememberSaveable { mutableLongStateOf(0L) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { salida = SystemClock.elapsedRealtime() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        if (salida != 0L && SystemClock.elapsedRealtime() - salida > CIERRE_CUIDADOR_MS &&
+        val fuera = SystemClock.elapsedRealtime() - salida // Negativo: el teléfono se ha reiniciado entretanto.
+        if (salida != 0L && (fuera < 0 || fuera > CIERRE_CUIDADOR_MS) &&
             // «cuidador» está debajo de todas sus pantallas: si sigue en la pila, el modo está abierto.
             runCatching { nav.getBackStackEntry("cuidador") }.isSuccess) inicio()
     }

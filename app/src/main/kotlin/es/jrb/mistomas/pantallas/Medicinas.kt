@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,7 +66,8 @@ import java.time.LocalDate
 fun PantallaCuidador(p: Paciente, ir: (String) -> Unit, onSalir: () -> Unit) {
     val app = app
     val fichas by remember(p.id) { app.repo.fichas(p.id) }.collectAsState(null)
-    Pantalla("Medicinas de ${p.nombre}", cabecera = { CabeceraPersona(p, "Modo cuidador", { ir("selector") }) }, pie = { BotonGrande("Terminar", onSalir) }) {
+    // Al cambiar de persona se empieza por arriba, donde están sus medicinas.
+    key(p.id) { Pantalla("Medicinas de ${p.nombre}", cabecera = { CabeceraPersona(p, "Modo cuidador", { ir("selector") }) }, pie = { BotonGrande("Terminar", onSalir) }) {
         val activas = fichas?.filter { !it.medicamento.archivado }.orEmpty()
         for (f in activas) FichaMedicina(p, f) { ir("medicina/${f.medicamento.id}") }
         AvisoTelefono { ir("fiabilidad") }
@@ -80,7 +82,7 @@ fun PantallaCuidador(p: Paciente, ir: (String) -> Unit, onSalir: () -> Unit) {
         val retiradas = fichas?.filter { it.medicamento.archivado }.orEmpty()
         if (retiradas.isNotEmpty()) Titulo("Medicinas retiradas")
         for (f in retiradas) FilaMenu(f.medicamento.nombre, "Volver a ponerla") { ir("editar/${f.medicamento.id}") }
-    }
+    } }
 }
 
 @Composable

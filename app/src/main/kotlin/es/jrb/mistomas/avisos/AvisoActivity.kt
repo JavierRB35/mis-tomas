@@ -60,7 +60,8 @@ class AvisoActivity : ComponentActivity() {
                             onOmitir = { sentir(vista, ajustes); vm.contestar(p, b.hora, it, Estado.OMITIDA) },
                         )
                     }
-                    lista != null -> LaunchedEffect(Unit) { finish() }
+                    // La lista llega de la base un instante después que «hecho» o «deshacer»: sin esta espera, deshacer cerraba el aviso.
+                    lista != null -> LaunchedEffect(Unit) { delay(700); finish() }
                 }
             }
         }

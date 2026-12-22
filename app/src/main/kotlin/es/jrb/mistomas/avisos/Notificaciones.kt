@@ -143,6 +143,7 @@ object Notificaciones {
     fun avisarSinDesbloquear(c: Context) = gestor(c).notify(
         SIN_DESBLOQUEAR, ID,
         base(c, CANAL_TOMAS).setContentTitle("Es la hora de una medicina").setContentText("Desbloquee el teléfono para ver cuál es")
+            .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build(),
     )
 
