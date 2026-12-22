@@ -1,0 +1,4 @@
+<!-- Sólo en la versión de pruebas: permite probar actualizaciones con un servidor en el propio ordenador. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/red_pruebas" />
+</manifest>

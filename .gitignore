@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+# Nunca subir claves de firma
+*.jks
+*.keystore
+*.p12
+*.password
+keystore.properties

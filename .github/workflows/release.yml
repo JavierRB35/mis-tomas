@@ -1,0 +1,273 @@
+name: Publicar versión
+
+# Se pone en marcha al subir un tag vX.Y.Z. A mano sirve para repetir un tag que falló a medias.
+# Los pasos para el dueño están en docs/PUBLICAR.md.
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag que ya existe y se quiere reintentar (por ejemplo v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# De una en una: dos publicaciones a la vez podrían pisarse.
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  CANAL: JavierRB35/mis-tomas-updates
+  URL_LATEST: https://github.com/JavierRB35/mis-tomas-updates/releases/latest/download/latest.json
+
+jobs:
+  comprobar:
+    name: Comprobar que se puede publicar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.origen.outputs.commit }}
+      version: ${{ steps.version.outputs.version }}
+      primera: ${{ steps.version.outputs.primera }}
+    steps:
+      - name: Forma del tag y ajustes del repositorio
+        env:
+          CERTIFICADO: ${{ vars.SIGNING_CERT_SHA256 }}
+          # Solo se mira si están puestos; aquí no llega su contenido.
+          HAY_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
+          HAY_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD != '' }}
+          HAY_KEY_ALIAS: ${{ secrets.KEY_ALIAS != '' }}
+          HAY_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD != '' }}
+          HAY_UPDATES_TOKEN: ${{ secrets.UPDATES_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::El tag tiene que ser como v0.1.0."
+            exit 1
+          fi
+          falta=0
+          if [ -z "$CERTIFICADO" ]; then
+            echo "::error::Falta la variable SIGNING_CERT_SHA256 (docs/PUBLICAR.md, paso 4)."
+            falta=1
+          fi
+          for par in "KEYSTORE_BASE64=$HAY_KEYSTORE" "STORE_PASSWORD=$HAY_STORE_PASSWORD" \
+                     "KEY_ALIAS=$HAY_KEY_ALIAS" "KEY_PASSWORD=$HAY_KEY_PASSWORD" "UPDATES_TOKEN=$HAY_UPDATES_TOKEN"; do
+            if [ "${par#*=}" != true ]; then
+              echo "::error::Falta el secreto ${par%%=*} (docs/PUBLICAR.md, paso 4)."
+              falta=1
+            fi
+          done
+          exit "$falta"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+          persist-credentials: false
+      # Los demás trabajos usan este commit exacto, aunque alguien moviese el tag mientras tanto.
+      - name: El commit está en main
+        id: origen
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::El tag $TAG apunta a un commit que no está en main."
+            exit 1
+          fi
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Versión, cambios escritos y comparación con lo publicado
+        id: version
+        run: python3 scripts/comprobar_version.py --tag "$TAG" --publicado "$URL_LATEST"
+      - name: Esquemas ya publicados sin tocar
+        run: python3 scripts/comprobar_esquemas.py
+
+  pruebas:
+    name: Migraciones, tests y lint
+    needs: comprobar
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.comprobar.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Pruebas de los scripts
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Pruebas de migración
+        run: sh ./gradlew :data:testDebugUnitTest --tests '*MigracionesTest*' --console=plain
+      - name: Todos los tests y lint
+        run: sh ./gradlew testDebugUnitTest lintDebug --continue --console=plain
+      - name: Guardar informes si falla
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: informes-publicacion-${{ github.run_attempt }}
+          path: '*/build/reports/'
+          if-no-files-found: ignore
+          retention-days: 7
+
+  firmar:
+    name: Compilar y firmar
+    needs: [comprobar, pruebas]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.comprobar.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.comprobar.outputs.commit }}
+          persist-credentials: false
+      # Sin caché: lo que se firma se compila desde cero.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Preparar la clave de firma
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          # Se quitan los saltos de línea que añade PowerShell al copiar la clave.
+          if ! printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/firma.p12"; then
+            echo "::error::KEYSTORE_BASE64 está mal copiado (docs/PUBLICAR.md, paso 4)."
+            exit 1
+          fi
+      - name: Compilar APK y AAB firmados
+        env:
+          MISTOMAS_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          MISTOMAS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          MISTOMAS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export MISTOMAS_KEYSTORE="$RUNNER_TEMP/firma.p12"
+          sh ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon --no-build-cache --console=plain
+      - name: Borrar la clave de firma
+        if: always()
+        run: rm -f "$RUNNER_TEMP/firma.p12"
+      - name: Reunir los archivos
+        run: |
+          set -euo pipefail
+          mkdir -p canal privado
+          cp app/build/outputs/apk/release/app-release.apk "canal/MisTomas-v$VERSION.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "privado/MisTomas-v$VERSION.aab"
+          cp app/build/outputs/mapping/release/mapping.txt privado/mapping.txt
+      - name: Comprobar firma, certificado, paquete y versión
+        env:
+          CERTIFICADO: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          python3 scripts/comprobar_paquete.py \
+            --apk "canal/MisTomas-v$VERSION.apk" --aab "privado/MisTomas-v$VERSION.aab" \
+            --certificado "$CERTIFICADO" --build-tools "$ANDROID_HOME/build-tools/36.0.0"
+      - name: Generar latest.json
+        run: python3 scripts/generar_latest.py --apk "canal/MisTomas-v$VERSION.apk" --salida canal/latest.json
+      - name: Guardar lo que irá al canal público
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canal
+          path: canal/
+          if-no-files-found: error
+          overwrite: true # Para poder repetir este trabajo.
+          retention-days: 7
+      # El AAB (para Google Play, si algún día hace falta) nunca sale de este repositorio privado.
+      - name: Guardar el AAB en privado
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: privado-aab
+          path: privado/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
+
+  publicar:
+    name: Publicar en el canal público
+    needs: [comprobar, firmar]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {} # Aquí solo se usa UPDATES_TOKEN, que no llega al repositorio privado.
+    env:
+      VERSION: ${{ needs.comprobar.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: canal
+          path: canal
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN }}
+          PRIMERA: ${{ needs.comprobar.outputs.primera }}
+        run: |
+          set -euo pipefail
+          apk="canal/MisTomas-v$VERSION.apk"
+          test -s "$apk"
+          test -s canal/latest.json
+
+          # Nunca se sustituye una versión publicada. Un borrador sí: es un intento que quedó a medias.
+          gh api --paginate "repos/$CANAL/releases?per_page=100" \
+            --jq '.[] | [.id, .draft, .tag_name] | @tsv' > releases.tsv
+          gh api --paginate "repos/$CANAL/git/matching-refs/tags/$TAG" --jq '.[].ref' > tags.txt
+          if grep -qxF "refs/tags/$TAG" tags.txt; then
+            echo "::error::$TAG ya se publicó. Sube la versión y publica con un número nuevo."
+            exit 1
+          fi
+          if [ "$PRIMERA" = true ] && cut -f2 releases.tsv | grep -qx false; then
+            echo "::error::Hay versiones publicadas, pero no se encuentra su latest.json. Revisa el canal antes de seguir."
+            exit 1
+          fi
+          while IFS=$'\t' read -r id borrador nombre; do
+            if [ "$borrador" = true ] && [ "$nombre" = "$TAG" ]; then
+              gh api -X DELETE "repos/$CANAL/releases/$id"
+            fi
+          done < releases.tsv
+
+          # En borrador los teléfonos no ven nada, así que nunca encuentran una versión a medio subir.
+          jq -r .changelog_es canal/latest.json > notas.md
+          gh release create "$TAG" "$apk" canal/latest.json --repo "$CANAL" --draft \
+            --title "Mis Tomas $VERSION" --notes-file notas.md
+
+          gh api --paginate "repos/$CANAL/releases?per_page=100" \
+            --jq '.[] | select(.draft and .tag_name == env.TAG) | .id' > borrador.txt
+          id="$(cat borrador.txt)"
+          if [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            echo "::error::No se encuentra el borrador recién creado."
+            exit 1
+          fi
+          gh api "repos/$CANAL/releases/$id" \
+            --jq '.assets[] | select(.state == "uploaded") | "\(.digest)  \(.name)"' | sort > subidos.txt
+          (cd canal && sha256sum -- * | sed -E 's/^([0-9a-f]+) [ *]/sha256:\1  /') | sort > esperados.txt
+          if ! diff esperados.txt subidos.txt; then
+            echo "::error::Lo subido no coincide con lo compilado. Se queda en borrador; vuelve a lanzar la publicación."
+            exit 1
+          fi
+
+          gh api -X PATCH "repos/$CANAL/releases/$id" -F draft=false -f make_latest=true --jq .html_url
+      # Como lo haría un teléfono: sin contraseñas y desde la dirección pública.
+      - name: Descargar lo publicado y comprobarlo
+        run: |
+          set -euo pipefail
+          for intento in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsSL --max-time 60 -o publicado.json "$URL_LATEST" && cmp -s publicado.json canal/latest.json; then
+              break
+            fi
+            if [ "$intento" = 10 ]; then
+              echo "::error::$TAG está publicada, pero la dirección pública no la ofrece (docs/PUBLICAR.md, Si algo falla)."
+              exit 1
+            fi
+            sleep 15
+          done
+          curl -fsSL --retry 5 --retry-all-errors --max-time 300 -o publicada.apk "$(jq -r .apkUrl publicado.json)"
+          if ! echo "$(jq -r .sha256 publicado.json)  publicada.apk" | sha256sum --check; then
+            echo "::error::La APK publicada no es la que se compiló (docs/PUBLICAR.md, Si algo falla)."
+            exit 1
+          fi
+          echo "### Publicada la versión $VERSION" >> "$GITHUB_STEP_SUMMARY"

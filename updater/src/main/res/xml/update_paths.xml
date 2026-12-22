@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sólo la carpeta de actualizaciones: nada más de la app se puede compartir por aquí. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

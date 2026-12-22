@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updater_channel">Mejoras de la aplicación</string>
+    <string name="updater_available_title">Hay una versión nueva de Mis Tomas</string>
+    <string name="updater_available_text">Toca aquí para verla y descargarla cuando te venga bien.</string>
+    <string name="updater_ready_title">La versión nueva de Mis Tomas está lista</string>
+    <string name="updater_ready_text">Toca aquí para instalarla cuando te venga bien.</string>
+</resources>
