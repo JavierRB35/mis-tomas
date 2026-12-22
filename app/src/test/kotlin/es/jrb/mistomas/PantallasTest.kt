@@ -41,7 +41,7 @@ class PantallasTest {
 
     private fun toma(letra: Float, b: Bloque, onTomar: (List<Long>) -> Unit = {}) = regla.setContent {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, letra)) {
-            TemaMisTomas { PantallaToma(b, false, 10, { CabeceraPersona(pilar) }, onTomar, {}, {}) }
+            TemaMisTomas { PantallaToma(1, b, hora.plusMinutes(1), 10, { CabeceraPersona(pilar) }, onTomar, {}, {}) }
         }
     }
 
@@ -54,15 +54,27 @@ class PantallasTest {
     @Test fun `se puede dejar una sin marcar`() {
         var tomadas = emptyList<Long>()
         toma(1f, bloque("Enalapril", "Adiro")) { tomadas = it }
+        regla.mainClock.advanceTimeBy(1200)
         regla.onNodeWithText("Adiro").performScrollTo().performClick()
         regla.onNodeWithText("✓ He tomado 1 de 2").performClick()
         assertEquals(listOf(1L), tomadas)
     }
 
+    @Test fun `una toma recien aparecida no responde a un toque repetido`() {
+        var veces = 0
+        regla.mainClock.autoAdvance = false
+        toma(1f, bloque("Enalapril")) { veces++ }
+        regla.onNodeWithText("✓ Ya la he tomado").performClick()
+        assertEquals(0, veces)
+        regla.mainClock.advanceTimeBy(1200)
+        regla.onNodeWithText("✓ Ya la he tomado").performClick()
+        assertEquals(1, veces)
+    }
+
     @Test fun `un doble toque no deshace`() {
         var deshechas = 0
         regla.mainClock.autoAdvance = false
-        regla.setContent { TemaMisTomas { PantallaHecho(Hecho(Deshacer(1, hora, Estado.TOMADA, listOf(1)), 1, "Pilar"), {}, { deshechas++ }, {}) } }
+        regla.setContent { TemaMisTomas { PantallaHecho(Hecho(Deshacer(1, hora, Estado.TOMADA, listOf(1)), 1, pilar), {}, { deshechas++ }, {}) } }
         regla.onNodeWithText("Me he equivocado: deshacer").assertIsNotEnabled().performClick()
         assertEquals(0, deshechas)
         regla.mainClock.advanceTimeBy(1200)

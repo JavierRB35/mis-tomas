@@ -5,6 +5,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
@@ -32,10 +38,9 @@ import es.jrb.mistomas.ui.Tarjeta
 import es.jrb.mistomas.ui.Titulo
 import es.jrb.mistomas.ui.colores
 import androidx.compose.ui.unit.dp
-import java.time.Duration
 
 @Composable
-fun PantallaInicio(vm: TomaViewModel, e: EstadoInicio, onCambiar: () -> Unit, onYaLaTome: () -> Unit, onCuidador: () -> Unit) {
+fun PantallaInicio(vm: TomaViewModel, e: EstadoInicio, onCambiar: () -> Unit, onYaLaTome: () -> Unit, onArreglar: () -> Unit, onCuidador: () -> Unit) {
     val p = e.paciente ?: return
     val agenda = e.agenda ?: return
     val ajustes by vm.ajustes.collectAsState()
@@ -56,18 +61,33 @@ fun PantallaInicio(vm: TomaViewModel, e: EstadoInicio, onCambiar: () -> Unit, on
         vm.contestar(p, hora, ids, estado)
     }
     val otros: @Composable () -> Unit = {
+        AvisoTelefono(onArreglar)
         BotonSecundario("¿Ya me la tomé?", onYaLaTome)
         BotonMantener("Configurar", "Mantenga el dedo apoyado aquí dos segundos", onCuidador)
     }
     if (bloque != null) PantallaToma(
-        bloque, tarde = Duration.between(bloque.hora, agenda.ahora).toMinutes() >= 30, ajustes.posponerMin, cabecera,
+        p.id, bloque, agenda.ahora, ajustes.posponerMin, cabecera,
         onTomar = { contestar(it, Estado.TOMADA) },
         onPosponer = { vm.posponer(p, bloque.hora, it) },
         onOmitir = { contestar(it, Estado.OMITIDA) },
         debajo = { otros() },
     ) else Pantalla(titulo = null, cabecera = cabecera) {
+        AvisoTelefono(onArreglar)
         NadaAhora(p, agenda) { contestar(it, Estado.TOMADA) }
-        otros()
+        BotonSecundario("¿Ya me la tomé?", onYaLaTome)
+        BotonMantener("Configurar", "Mantenga el dedo apoyado aquí dos segundos", onCuidador)
+    }
+}
+
+/** Si el teléfono no puede avisar, se dice donde se vea: un silencio parecería que no toca nada. */
+@Composable
+fun AvisoTelefono(onArreglar: () -> Unit) {
+    val c = LocalContext.current
+    var grave by remember { mutableStateOf(false) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { grave = noPuedeAvisar(c) }
+    if (grave) Tarjeta(par = colores.atencion) {
+        Text("Este teléfono no puede avisarle", style = Letra.titulo)
+        BotonGrande("Ver cómo arreglarlo", onArreglar)
     }
 }
 
@@ -115,9 +135,10 @@ fun PantallaYaLaTome(e: EstadoInicio, onVolver: () -> Unit, onHistorial: () -> U
         val dudosas = a.sinMarcarHoy
         when {
             pendientes != null -> Tarjeta(par = colores.atencion) {
-                Text("Todavía no", style = Letra.gigante)
+                Text("No está marcada", style = Letra.gigante)
                 Text("Falta marcar la de las ${pendientes.hora.toLocalTime()}:", style = Letra.destacado)
                 for (t in pendientes.tomas) Text("• ${t.medicamento.nombre}", style = Letra.destacado)
+                Text("Si no recuerda haberla tomado, no tome doble. Pregunte a quien le ayuda o a su farmacéutico.", style = Letra.texto)
             }
             dudosas.isNotEmpty() -> Tarjeta(par = colores.atencion) {
                 Text("No está marcada", style = Letra.gigante)

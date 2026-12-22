@@ -51,6 +51,7 @@ import es.jrb.mistomas.data.Paciente
 import es.jrb.mistomas.data.Toma
 import es.jrb.mistomas.data.ValoresAjustes
 import es.jrb.mistomas.data.dosisTexto
+import es.jrb.mistomas.data.pospuestaVigente
 import es.jrb.mistomas.ui.Avatar
 import es.jrb.mistomas.ui.BotonGrande
 import es.jrb.mistomas.ui.BotonSecundario
@@ -63,6 +64,10 @@ import es.jrb.mistomas.ui.Tarjeta
 import es.jrb.mistomas.ui.colorPerfil
 import es.jrb.mistomas.ui.colores
 import kotlinx.coroutines.delay
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 val app: App @Composable get() = LocalContext.current.applicationContext as App
 
@@ -95,13 +100,21 @@ fun CabeceraPersona(p: Paciente, detalle: String? = null, onCambiar: (() -> Unit
  */
 @Composable
 fun PantallaToma(
-    bloque: Bloque, tarde: Boolean, posponerMin: Int, cabecera: @Composable () -> Unit,
+    paciente: Long, bloque: Bloque, ahora: LocalDateTime, posponerMin: Int, cabecera: @Composable () -> Unit,
     onTomar: (List<Long>) -> Unit, onPosponer: (List<Long>) -> Unit, onOmitir: (List<Long>) -> Unit,
     debajo: @Composable ColumnScope.() -> Unit = {},
 ) {
     val ids = bloque.tomas.map { it.medicamento.id }
-    var quitadas by rememberSaveable(bloque.hora.toString()) { mutableStateOf(emptyList<Long>()) }
-    var preguntarOmitir by rememberSaveable(bloque.hora.toString()) { mutableStateOf(false) }
+    val clave = "$paciente ${bloque.hora}"
+    val tarde = Duration.between(bloque.hora, ahora).toMinutes() >= 30
+    // Al aparecer una toma, un segundo sin responder: el toque repetido que cerró la anterior no contesta esta.
+    var listo by remember(clave) { mutableStateOf(false) }
+    LaunchedEffect(clave) { delay(1000); listo = true }
+    val instante = System.currentTimeMillis()
+    val pospuesta = bloque.tomas.mapNotNull { it.pospuestaVigente(instante) }.filter { it > instante }.minOrNull()
+    val cabe = bloque.tomas.all { ahora.plusMinutes(2) < it.limite }
+    var quitadas by rememberSaveable(clave) { mutableStateOf(emptyList<Long>()) }
+    var preguntarOmitir by rememberSaveable(clave) { mutableStateOf(false) }
     val elegidas = ids - quitadas.toSet()
     Pantalla(
         titulo = null, cabecera = cabecera,
@@ -113,7 +126,7 @@ fun PantallaToma(
                     elegidas.size == ids.size -> "✓ He tomado las ${ids.size}"
                     else -> "✓ He tomado ${elegidas.size} de ${ids.size}"
                 },
-                { onTomar(elegidas) }, Modifier.heightIn(min = 88.dp), activo = elegidas.isNotEmpty(),
+                { onTomar(elegidas) }, Modifier.heightIn(min = 88.dp), activo = listo && elegidas.isNotEmpty(),
             )
         },
     ) {
@@ -125,8 +138,10 @@ fun PantallaToma(
             t, marcada = t.medicamento.id !in quitadas,
             onMarcar = if (ids.size == 1) null else { si -> quitadas = if (si) quitadas - t.medicamento.id else quitadas + t.medicamento.id },
         )
-        BotonSecundario("Recordar en $posponerMin minutos", { onPosponer(ids) })
-        BotonSecundario(if (ids.size == 1) "No la voy a tomar" else "No voy a tomar lo marcado", { preguntarOmitir = true }, activo = elegidas.isNotEmpty())
+        if (pospuesta != null) Tarjeta(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, colores.bien) {
+            Text("Se lo recordaré a las ${Instant.ofEpochMilli(pospuesta).atZone(ZoneId.systemDefault()).toLocalTime().toString().take(5)}", style = Letra.destacado)
+        } else if (cabe) BotonSecundario("Recordar en $posponerMin minutos", { onPosponer(ids) }, activo = listo)
+        BotonSecundario(if (ids.size == 1) "No la voy a tomar" else "No voy a tomar lo marcado", { preguntarOmitir = true }, activo = listo && elegidas.isNotEmpty())
         debajo()
     }
     if (preguntarOmitir) Dialogo(

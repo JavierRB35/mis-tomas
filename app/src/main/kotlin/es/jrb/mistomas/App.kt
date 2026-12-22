@@ -45,8 +45,8 @@ class App : Application(), UpdaterProvider, Configuration.Provider {
         if (desbloqueado) alcance.launch { ponerEnMarcha() }
     }
 
-    suspend fun ponerEnMarcha() {
-        avisos.procesar()
+    suspend fun ponerEnMarcha(reponer: Boolean = false) {
+        avisos.procesar(reponer)
         VigilanteWorker.programar(this)
         UpdateScheduler.schedule(this)
     }

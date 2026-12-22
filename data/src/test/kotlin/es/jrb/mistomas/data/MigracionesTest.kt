@@ -49,7 +49,7 @@ class MigracionesTest {
             db.execSQL("INSERT INTO medicamentos(id,patient_id,nombre,principio_activo,forma,color,unidad,comida,notas,aviso_stock_dias,archivado) VALUES(1,1,'Adiro','','REDONDA',0,'COMPRIMIDO','CON','',7,0)")
             db.execSQL("INSERT INTO pautas(id,patient_id,medicamento_id,horas,dias,dias_semana,cada_dias,ancla,desde) VALUES(1,1,1,'540x1.0','TODOS',127,1,'2026-12-01','2026-12-01T00:00')")
             db.execSQL("INSERT INTO pausas(id,patient_id,medicamento_id,desde) VALUES(1,1,1,'2026-12-05T00:00')")
-            db.execSQL("INSERT INTO registro_tomas(id,patient_id,medicamento_id,prevista,cantidad,estado,veces_pospuesta,stock_restado) VALUES(1,1,1,'2026-12-02T09:00',1.0,'TOMADA',0,1.0)")
+            db.execSQL("INSERT INTO registro_tomas(id,patient_id,medicamento_id,prevista,cantidad,estado,veces_pospuesta,stock_restado,cerrada) VALUES(1,1,1,'2026-12-02T09:00',1.0,'TOMADA',0,1.0,0)")
             db.version = version
         }
     }

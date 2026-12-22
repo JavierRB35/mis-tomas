@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "821bc09c075c5678204435107c168ca6",
+    "identityHash": "eb1e887d6b38cc2573706939d9e033fa",
     "entities": [
       {
         "tableName": "pacientes",
@@ -363,7 +363,7 @@
       },
       {
         "tableName": "registro_tomas",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `patient_id` INTEGER NOT NULL, `medicamento_id` INTEGER NOT NULL, `prevista` TEXT NOT NULL, `cantidad` REAL NOT NULL, `estado` TEXT NOT NULL, `real` TEXT, `pospuesta_hasta` INTEGER, `veces_pospuesta` INTEGER NOT NULL, `stock_restado` REAL NOT NULL, FOREIGN KEY(`medicamento_id`, `patient_id`) REFERENCES `medicamentos`(`id`, `patient_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `patient_id` INTEGER NOT NULL, `medicamento_id` INTEGER NOT NULL, `prevista` TEXT NOT NULL, `cantidad` REAL NOT NULL, `estado` TEXT NOT NULL, `real` TEXT, `pospuesta_hasta` INTEGER, `veces_pospuesta` INTEGER NOT NULL, `stock_restado` REAL NOT NULL, `cerrada` INTEGER NOT NULL, `nombre` TEXT, `principio_activo` TEXT, `unidad` TEXT, FOREIGN KEY(`medicamento_id`, `patient_id`) REFERENCES `medicamentos`(`id`, `patient_id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -422,6 +422,27 @@
             "columnName": "stock_restado",
             "affinity": "REAL",
             "notNull": true
+          },
+          {
+            "fieldPath": "cerrada",
+            "columnName": "cerrada",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "nombre",
+            "columnName": "nombre",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "principioActivo",
+            "columnName": "principio_activo",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "unidad",
+            "columnName": "unidad",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -481,7 +502,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '821bc09c075c5678204435107c168ca6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'eb1e887d6b38cc2573706939d9e033fa')"
     ]
   }
 }

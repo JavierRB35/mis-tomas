@@ -10,6 +10,9 @@ internal interface HttpClient {
     fun <T> get(url: String, read: (InputStream, Long) -> T): T
 }
 
+/** El servidor contesta que ahí no hay nada: no es un fallo de conexión. */
+internal class NotPublishedException : IOException("No publicado")
+
 private const val MAX_REDIRECTS = 5
 private const val CONNECT_TIMEOUT_MS = 15_000
 private const val READ_TIMEOUT_MS = 30_000
@@ -32,6 +35,7 @@ internal class UrlConnectionClient(private val allowLocalHttp: Boolean) : HttpCl
                 when (val code = connection.responseCode) {
                     200 -> return connection.inputStream.use { read(it, connection.contentLengthLong) }
                     301, 302, 303, 307, 308 -> current = resolve(current, connection.getHeaderField("Location"))
+                    404 -> throw NotPublishedException()
                     else -> throw IOException("Respuesta $code")
                 }
             } finally {

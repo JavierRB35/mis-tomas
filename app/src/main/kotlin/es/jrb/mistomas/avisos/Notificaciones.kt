@@ -57,7 +57,7 @@ object Notificaciones {
     private fun base(c: Context, canal: String) = NotificationCompat.Builder(c, canal).setSmallIcon(R.drawable.ic_aviso)
 
     @SuppressLint("FullScreenIntentPolicy") // Es una alarma que pone la propia persona: el caso para el que existe.
-    fun avisarToma(c: Context, p: Paciente, hora: LocalDateTime, tomas: List<Toma>, posponerMin: Int) {
+    fun avisarToma(c: Context, p: Paciente, hora: LocalDateTime, tomas: List<Toma>, posponerMin: Int, fin: Long, callado: Boolean = false) {
         val tag = etiqueta(p.id, hora)
         val pantalla = PendingIntent.getActivity(
             c, tag.hashCode(),
@@ -66,7 +66,7 @@ object Notificaciones {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val meds = tomas.map { it.medicamento.id }.toLongArray()
-        val lineas = tomas.joinToString("\n") { "${it.medicamento.nombre}: ${dosisTexto(it.cantidad, it.medicamento.unidad)}" }
+        val lineas = lineas(tomas)
         val n = base(c, CANAL_TOMAS)
             .setContentTitle("${p.nombre}: medicinas de las ${hora.toLocalTime()}")
             .setContentText(lineas.replace("\n", " · "))
@@ -74,15 +74,23 @@ object Notificaciones {
             .setColor(colorPerfil(p.color).toArgb())
             .setCategory(NotificationCompat.CATEGORY_ALARM).setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(pantalla).setFullScreenIntent(pantalla, true)
+            .setContentIntent(pantalla).setSilent(callado)
+            .apply { if (!callado) setFullScreenIntent(pantalla, true) }
+            .setTimeoutAfter((fin - System.currentTimeMillis()).coerceAtLeast(1))
             .setOngoing(true).setAutoCancel(false)
             .addAction(0, if (tomas.size == 1) "Ya la he tomado" else "He tomado las ${tomas.size}", accion(c, "tomada", tag, p.id, hora, meds))
             .addAction(0, "En $posponerMin minutos", accion(c, "posponer", tag, p.id, hora, meds, posponerMin))
             .build()
         // Quitarla antes hace que vuelva a sonar y a encender la pantalla en cada repetición.
-        gestor(c).cancel(tag, ID)
+        if (!callado) gestor(c).cancel(tag, ID)
         gestor(c).notify(tag, ID, n)
     }
+
+    fun lineas(tomas: List<Toma>) = tomas.joinToString("\n") { "${it.medicamento.nombre}: ${dosisTexto(it.cantidad, it.medicamento.unidad)}" }
+
+    /** Avisos de toma a la vista, con el texto que enseñan. */
+    fun visibles(c: Context): Map<String, String> = gestor(c).activeNotifications.filter { it.tag?.startsWith("toma:") == true }
+        .associate { it.tag to it.notification.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString() }
 
     private fun accion(c: Context, que: String, tag: String, paciente: Long, hora: LocalDateTime, meds: LongArray, minutos: Int = 0) =
         PendingIntent.getBroadcast(
@@ -98,13 +106,14 @@ object Notificaciones {
         val hora = i.getStringExtra(HORA)?.hora() ?: return
         val meds = i.getLongArrayExtra(MEDS)?.toList() ?: return
         when (i.action?.substringBefore('/')) {
-            "tomada" -> app.repo.contestar(paciente, hora, meds, Estado.TOMADA)?.let { confirmar(app, it) }
+            "tomada" -> {
+                val hecho = app.repo.contestar(paciente, hora, meds, Estado.TOMADA)
+                if (hecho != null) confirmar(app, hecho) else if (app.repo.sinContestar(paciente, hora, meds)) avisarTarde(app)
+            }
             "posponer" -> app.repo.posponer(paciente, hora, meds, i.getIntExtra(MINUTOS, 10))
             "deshacer" -> {
                 gestor(app).cancel("hecho:" + etiqueta(paciente, hora), ID)
-                app.repo.deshacer(Deshacer(paciente, hora, Estado.TOMADA, meds))
-                // Al deshacer vuelve a estar pendiente: se le recuerda en unos minutos, no al instante.
-                app.repo.posponer(paciente, hora, meds, app.ajustes.leer().posponerMin)
+                app.repo.deshacer(Deshacer(paciente, hora, Estado.TOMADA, meds), app.ajustes.leer().posponerMin)
             }
         }
         app.avisos.procesar()
@@ -120,6 +129,12 @@ object Notificaciones {
                 .addAction(0, "Deshacer", accion(app, "deshacer", tag, d.pacienteId, d.hora, d.medicamentos.toLongArray())).build(),
         )
     }
+
+    private fun avisarTarde(c: Context) = gestor(c).notify(
+        "tarde", ID,
+        base(c, CANAL_INFO).setContentTitle("No se ha apuntado: esa toma es de hace rato").setContentText("Si tiene dudas, no tome doble. Pregunte antes.")
+            .setAutoCancel(true).setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build(),
+    )
 
     fun retirarContestadas(c: Context, vigentes: Set<String>) {
         gestor(c).activeNotifications.mapNotNull { it.tag }.filter { it.startsWith("toma:") && it !in vigentes }.forEach { gestor(c).cancel(it, ID) }

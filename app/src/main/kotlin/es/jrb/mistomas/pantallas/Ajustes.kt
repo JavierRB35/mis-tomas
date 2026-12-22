@@ -11,7 +11,9 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.provider.DocumentsContract
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.LinearProgressIndicator
@@ -22,6 +24,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,6 +43,7 @@ import es.jrb.mistomas.data.CifradoCopia
 import es.jrb.mistomas.data.CopiaException
 import es.jrb.mistomas.data.Paciente
 import es.jrb.mistomas.data.ValoresAjustes
+import es.jrb.mistomas.data.hora
 import es.jrb.mistomas.ui.BotonGrande
 import es.jrb.mistomas.ui.BotonSecundario
 import es.jrb.mistomas.ui.Dialogo
@@ -57,6 +62,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 @Composable
 fun PantallaAjustes(ir: (String) -> Unit, onVolver: () -> Unit) {
@@ -148,7 +154,7 @@ fun PantallaViaje(p: Paciente, onVolver: () -> Unit) {
     }
 }
 
-private data class Revision(val titulo: String, val bien: Boolean, val explicacion: String, val arreglar: Intent?)
+private data class Revision(val titulo: String, val bien: Boolean, val explicacion: String, val arreglar: Intent?, val grave: Boolean = true)
 
 @SuppressLint("BatteryLife") // Avisar a la hora es la función de la app: es el uso permitido de esta exención.
 private fun revisar(c: Context): List<Revision> {
@@ -161,15 +167,16 @@ private fun revisar(c: Context): List<Revision> {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Revision("Avisar a la hora exacta", c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms(),
             "Sin él, el aviso puede llegar tarde.", Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, paquete)) else null,
         Revision("Ahorro de batería apartado", c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName),
-            "El teléfono podría dormir la aplicación.", Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, paquete)),
+            "El teléfono podría dormir la aplicación.", Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, paquete), grave = false),
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) Revision("Aviso a pantalla completa", nm.canUseFullScreenIntent(),
-            "Para que se vea con el teléfono bloqueado.", Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, paquete)) else null,
+            "Para que se vea con el teléfono bloqueado.", Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, paquete), grave = false) else null,
         Revision("Volumen de alarma", c.getSystemService(AudioManager::class.java).getStreamVolume(AudioManager.STREAM_ALARM) > 0,
             "Está a cero: el aviso no se oiría.", Intent(Settings.ACTION_SOUND_SETTINGS)),
     )
 }
 
-fun hayProblemas(c: Context) = revisar(c).any { !it.bien }
+/** Sólo lo que deja a la persona sin aviso a su hora; la batería se ve en su pantalla. */
+fun noPuedeAvisar(c: Context) = revisar(c).any { it.grave && !it.bien }
 
 @Composable
 fun PantallaFiabilidad(onVolver: () -> Unit) {
@@ -223,7 +230,6 @@ private fun consejoFabricante(): Pair<String, List<String>>? = when (Build.MANUF
 @Composable
 fun PantallaCopia(onVolver: () -> Unit) {
     val app = app
-    val alcance = rememberCoroutineScope()
     var modo by rememberSaveable { mutableStateOf("") }
     // Las contraseñas no se guardan al girar la pantalla ni en ningún otro sitio.
     var clave by remember { mutableStateOf("") }
@@ -233,18 +239,27 @@ fun PantallaCopia(onVolver: () -> Unit) {
     var ocupado by remember { mutableStateOf(false) }
     var confirmar by remember { mutableStateOf(false) }
 
-    fun trabajar(hecho: String, f: suspend () -> Unit) {
+    BackHandler(modo.isNotEmpty()) { modo = "" }
+
+    fun trabajar(hecho: String, f: suspend () -> String?) {
         ocupado = true
-        alcance.launch {
-            mensaje = try { f(); modo = ""; hecho } catch (e: CopiaException) { e.message } catch (e: java.io.IOException) { "No se ha podido leer o guardar el archivo." }
+        // En el alcance de la app: salir de la pantalla no puede dejar una recuperación a medias.
+        app.alcance.launch {
+            mensaje = try { val nota = f(); modo = ""; nota ?: hecho } catch (e: CopiaException) { e.message } catch (e: java.io.IOException) { "No se ha podido leer o guardar el archivo." }
             catch (e: SecurityException) { "No se ha podido leer o guardar el archivo." }
             clave = ""; clave2 = ""; ocupado = false
         }
     }
     val guardar = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
-        if (uri != null) trabajar("Copia guardada. Apunte la contraseña en un lugar seguro: sin ella no se puede recuperar.") {
+        if (uri == null) return@rememberLauncherForActivityResult
+        // Si el teléfono cerró la pantalla mientras se elegía el sitio, la contraseña ya no está: no se deja un archivo vacío.
+        if (clave.length < CifradoCopia.MIN_CLAVE) {
+            runCatching { DocumentsContract.deleteDocument(app.contentResolver, uri) }
+            mensaje = "No se ha guardado la copia. Escriba otra vez la contraseña."
+        } else trabajar("Copia guardada. Apunte la contraseña en un lugar seguro: sin ella no se puede recuperar.") {
             val texto = withContext(Dispatchers.Default) { app.copias.crear(clave) }
             withContext(Dispatchers.IO) { (app.contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException()).use { it.write(texto.toByteArray()) } }
+            null
         }
     }
     val abrir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> if (uri != null) { origen = uri.toString(); modo = "recuperar"; mensaje = null } }
@@ -280,7 +295,9 @@ fun PantallaCopia(onVolver: () -> Unit) {
                 val texto = withContext(Dispatchers.IO) { (app.contentResolver.openInputStream(uri) ?: throw java.io.IOException()).use { it.readBytes().decodeToString() } }
                 val contenido = withContext(Dispatchers.Default) { CifradoCopia.descifrar(texto, c) }
                 app.copias.restaurar(contenido)
-                app.avisos.procesar()
+                app.repo.cerrarTrasRestaurar()
+                "Copia recuperada" + (contenido.creada?.hora()?.let { " del ${it.toLocalDate().format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))} a las ${it.toLocalTime()}" } ?: "") +
+                    ". Lo que se tomó después no consta: mire el historial y corríjalo antes de la próxima toma, y revise cuántas quedan en casa."
             }
         }, "No", { confirmar = false }, colores.peligro,
     )
@@ -293,7 +310,9 @@ fun PantallaActualizacion(onVolver: () -> Unit) {
     val alcance = rememberCoroutineScope()
     val estado by app.updater.state.collectAsState()
     var pedirPermiso by rememberSaveable { mutableStateOf(false) }
-    // Se avisa si está a punto de sonar algo: durante la instalación no hay avisos.
+    LaunchedEffect(Unit) { if (app.updater.state.value is UpdateState.Idle) app.alcance.launch { app.updater.check() } }
+    // Durante la instalación no hay avisos: mejor no empezarla con una toma por contestar o a punto de sonar.
+    val tomaCerca by produceState(false) { value = app.repo.tomaCerca(20) }
     Pantalla("Mejoras de la aplicación", onVolver) {
         Text("Tiene la versión ${BuildConfig.VERSION_NAME}.", style = Letra.texto)
         when (val s = estado) {
@@ -312,7 +331,15 @@ fun PantallaActualizacion(onVolver: () -> Unit) {
             is UpdateState.Ready -> {
                 Novedades(s.info.versionName, s.info.changelogEs, s.info.mandatory)
                 Text("El teléfono le preguntará si quiere actualizar. Pulse «Actualizar». Sus datos no se borran.", style = Letra.texto)
-                BotonGrande("Instalar", { if (app.updater.canInstall()) alcance.launch(Dispatchers.IO) { app.updater.install(c, s) } else pedirPermiso = true })
+                if (tomaCerca) Tarjeta(par = colores.atencion) { Text("Hay una toma ahora o dentro de poco. Mejor instale después de marcarla.", style = Letra.destacado) }
+                BotonGrande("Instalar", {
+                    if (!app.updater.canInstall()) pedirPermiso = true
+                    else alcance.launch(Dispatchers.IO) {
+                        // Por si esa versión se ha retirado. Sin internet vale la descargada, que ya está comprobada.
+                        val r = app.updater.check()
+                        if (r is UpdateState.Ready) app.updater.install(c, r) else if (r is UpdateState.Error) app.updater.install(c, s)
+                    }
+                })
             }
             is UpdateState.Error -> Tarjeta(par = colores.atencion) { Text(s.message, style = Letra.destacado) }
         }

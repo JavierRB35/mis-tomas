@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -168,6 +171,7 @@ fun Opcion(texto: String, elegida: Boolean, onClick: () -> Unit, modifier: Modif
 }
 
 /** Marco de pantalla: contenido que se desplaza y, si hace falta, un único botón fijo abajo. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Pantalla(
     titulo: String?, onVolver: (() -> Unit)? = null, cabecera: (@Composable () -> Unit)? = null,
@@ -175,7 +179,9 @@ fun Pantalla(
 ) {
     Surface(Modifier.fillMaxSize(), color = colores.pantalla.fondo, contentColor = colores.pantalla.texto) {
         Column(Modifier.safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-            cabecera?.invoke()
+            // Con el teclado abierto y letra grande no cabe todo: manda el campo que se está escribiendo.
+            val escribiendo = WindowInsets.isImeVisible
+            if (!escribiendo) cabecera?.invoke()
             Column(
                 Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 Arrangement.spacedBy(16.dp),
@@ -186,7 +192,7 @@ fun Pantalla(
                 if (titulo != null) Titulo(titulo)
                 contenido()
             }
-            if (pie != null) Column(
+            if (pie != null && !escribiendo) Column(
                 Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(16.dp, 12.dp), Arrangement.spacedBy(12.dp), content = pie,
             )
         }

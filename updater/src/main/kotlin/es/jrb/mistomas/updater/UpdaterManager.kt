@@ -110,6 +110,10 @@ class UpdaterManager internal constructor(
     private fun findUpdate(): UpdateState {
         val text = try {
             http.get(manifestUrl) { input, _ -> readManifest(input) }
+        } catch (_: NotPublishedException) {
+            // Aún no hay ninguna versión, o la única se ha retirado: lo descargado tampoco vale ya.
+            deleteAllExcept(null)
+            return UpToDate(System.currentTimeMillis())
         } catch (_: IOException) {
             return Error(CHECK_FAILED)
         }

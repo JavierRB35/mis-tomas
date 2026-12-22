@@ -155,4 +155,13 @@ data class RegistroToma(
     @ColumnInfo("veces_pospuesta") val vecesPospuesta: Int = 0,
     /** Unidades restadas de las que quedan en casa, para devolver justo esas al deshacer. */
     @ColumnInfo("stock_restado") val stockRestado: Double = 0.0,
+    /**
+     * Sigue sin contestar, pero ya no se ofrece ni suena: se retiró, se pausó o cambió la pauta mientras estaba
+     * pendiente, o viene de una copia y no sabemos si se tomó. En el historial queda «sin marcar».
+     */
+    val cerrada: Boolean = false,
+    // Cómo era la medicina entonces: corregir hoy la ficha no debe cambiar lo que pone el historial.
+    val nombre: String? = null,
+    @ColumnInfo("principio_activo") val principioActivo: String? = null,
+    val unidad: Unidad? = null,
 )

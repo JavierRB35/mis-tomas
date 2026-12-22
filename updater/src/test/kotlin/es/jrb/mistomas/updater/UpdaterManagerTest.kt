@@ -84,6 +84,15 @@ class UpdaterManagerTest {
         assertTrue(manager().check() is Error)
     }
 
+    @Test fun `una version retirada deja de ofrecerse y no es un error`() = runBlocking {
+        val info = publish()
+        val manager = manager()
+        assertTrue(manager.download(info) is Ready)
+        server.serve("/version.json", ByteArray(0), status = 404)
+        assertTrue(manager.check() is UpToDate)
+        assertEquals(emptyList<String>(), files())
+    }
+
     @Test fun `descarga y comprueba`() = runBlocking {
         val info = publish()
         val result = manager().download(info) as Ready

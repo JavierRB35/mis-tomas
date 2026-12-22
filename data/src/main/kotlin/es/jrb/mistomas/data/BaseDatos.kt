@@ -58,6 +58,11 @@ interface TomasDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertarSiFalta(r: List<RegistroToma>)
     @Insert suspend fun insertar(r: RegistroToma): Long
     @Update suspend fun actualizar(r: RegistroToma)
+    @Query("DELETE FROM registro_tomas WHERE id = :id") suspend fun borrarRegistro(id: Long)
+    @Query("DELETE FROM registro_tomas WHERE patient_id = :paciente AND medicamento_id = :med AND estado = 'PENDIENTE' AND prevista > :ahora")
+    suspend fun borrarPendientesFuturas(paciente: Long, med: Long, ahora: String)
+    @Query("UPDATE registro_tomas SET cerrada = 1, pospuesta_hasta = NULL WHERE patient_id = :paciente AND medicamento_id = :med AND estado = 'PENDIENTE' AND prevista <= :ahora")
+    suspend fun cerrarPendientes(paciente: Long, med: Long, ahora: String)
 }
 
 @Database(

@@ -27,6 +27,8 @@ data class ContenidoCopia(
     val tomas: List<RegistroToma>,
     /** Nombre de archivo → JPEG en base64. */
     val fotos: Map<String, String> = emptyMap(),
+    /** Cuándo se hizo (hora local). Lo tomado después no consta en la copia. */
+    val creada: String? = null,
 )
 
 /** JSON legible por fuera (formato, versión y parámetros) y cifrado por dentro (AES-256-GCM). */
@@ -92,10 +94,13 @@ class Copias(private val db: BaseDatos, private val carpetaFotos: File) {
         val fotos = (c.pacientes.mapNotNull { it.foto } + c.medicamentos.mapNotNull { it.foto }).distinct()
             .map { File(carpetaFotos, it) }.filter { it.isFile }
             .associate { it.name to Base64.getEncoder().encodeToString(it.readBytes()) }
-        return CifradoCopia.cifrar(c.copy(fotos = fotos), password)
+        return CifradoCopia.cifrar(c.copy(fotos = fotos, creada = java.time.LocalDateTime.now().clave()), password)
     }
 
-    /** Sustituye todo por el contenido de la copia. O entra entera o no cambia nada. */
+    /**
+     * Sustituye todo por el contenido de la copia. O entra entera o no cambia nada.
+     * Después hay que llamar a [Repositorio.cerrarTrasRestaurar].
+     */
     suspend fun restaurar(c: ContenidoCopia) {
         if (c.pacientes.isEmpty()) throw CopiaException("La copia está vacía.")
         if (c.fotos.keys.any { !NOMBRE_FOTO.matches(it) }) throw CopiaException("El archivo está dañado.")

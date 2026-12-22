@@ -175,6 +175,7 @@ Mientras falle antes de «Publicar en el canal público», los teléfonos no ven
 | El tag es… pero gradle.properties dice… | La etiqueta no corresponde al número. Mira «Quitar una etiqueta» más abajo |
 | Apunta a un commit que no está en main | Falta el punto 4 del paso 5. Quita la etiqueta, une los cambios y ponla otra vez |
 | El versionCode… no es mayor que el publicado | Esa versión, o una posterior, ya está publicada. Usa un número más alto |
+| En el canal ya existe v… | Hay una versión igual o más nueva, aunque la retiraras. Usa un número mayor que todas |
 | No se pudo consultar la versión publicada | Suele ser un fallo pasajero de internet. Espera un rato y pulsa **Re-run failed jobs** |
 | Hay versiones publicadas, pero no se encuentra su latest.json | Alguien publicó o borró algo a mano en `mis-tomas-updates`. No sigas sin aclararlo |
 | Error 401 o 403 en «Publicar» | El token ha caducado o le falta permiso. Repite el paso 3, guarda `UPDATES_TOKEN` y pulsa **Re-run failed jobs** |
@@ -212,7 +213,7 @@ Si aparece el número nuevo y la última línea dice `True`, todo está bien. Si
 ### Se ha publicado una versión con un error
 
 1. Corrige el error y publica un número **mayor**. Nunca cambies los archivos de una versión publicada.
-2. Si es grave y la corrección va a tardar, borra esa publicación en `mis-tomas-updates` (**Releases → la versión → Delete**). Los teléfonos que no la hayan instalado dejarán de verla. Los que ya la tengan seguirán con ella: Android no deja volver a una versión anterior sin desinstalar, y desinstalar borra los datos.
+2. Si es grave y la corrección va a tardar, borra esa publicación en `mis-tomas-updates` (**Releases → la versión → Delete**). No borres su etiqueta (tag). Los teléfonos que no la hayan instalado dejarán de verla cuando vuelvan a mirar, normalmente en un día si tienen internet. La corrección tiene que llevar un número mayor que el de la versión retirada. Los que ya la tengan seguirán con ella: Android no deja volver a una versión anterior sin desinstalar, y desinstalar borra los datos.
 
 ## 7. Lo que no se puede hacer solo
 

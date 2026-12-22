@@ -220,6 +220,16 @@ jobs:
             echo "::error::$TAG ya se publicó. Sube la versión y publica con un número nuevo."
             exit 1
           fi
+          # Mayor que todas las que han existido, también las retiradas: un teléfono que tenga una de ellas no
+          # aceptaría un número menor. También frena un «Re-run» de una versión que ya se quedó vieja.
+          codigo="$(jq -r .versionCode canal/latest.json)"
+          gh api --paginate "repos/$CANAL/git/matching-refs/tags/v" --jq '.[].ref' > todas.txt
+          nueva="$(sed -nE 's#^refs/tags/v([0-9]+)\.([0-9]+)\.([0-9]+)$#\1 \2 \3#p' todas.txt |
+            awk -v c="$codigo" '$1*10000+$2*100+$3 >= c {n="v"$1"."$2"."$3} END {print n}')"
+          if [ -n "$nueva" ]; then
+            echo "::error::En el canal ya existe $nueva, igual o más nueva que esta. Publica con un número mayor."
+            exit 1
+          fi
           if [ "$PRIMERA" = true ] && cut -f2 releases.tsv | grep -qx false; then
             echo "::error::Hay versiones publicadas, pero no se encuentra su latest.json. Revisa el canal antes de seguir."
             exit 1

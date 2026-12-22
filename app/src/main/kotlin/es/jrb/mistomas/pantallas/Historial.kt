@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -57,6 +58,7 @@ fun PantallaHistorial(p: Paciente, cuidador: Boolean, onVolver: () -> Unit) {
     val desde = if (semana) hasta.minusDays(6) else hasta
     val tomas by remember(p.id, desde, hasta) { app.repo.historial(p.id, desde, hasta, tic()) }.collectAsState(null)
 
+    BackHandler(guardar || corregir != null) { guardar = false; corregir = null }
     if (guardar) { PantallaExportar(p, hoy) { guardar = false }; return }
     corregir?.let { t ->
         fun hacer(e: Estado) { corregir = null; app.alcance.launch { app.repo.corregir(p.id, t.medicamento.id, t.prevista, e) } }

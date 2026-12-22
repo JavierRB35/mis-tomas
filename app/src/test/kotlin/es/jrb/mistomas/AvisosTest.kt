@@ -56,6 +56,11 @@ class AvisosTest {
         app.avisos.procesar()
         assertEquals("lo pospuesto deja de verse", 1, tomas().size)
 
+        // Contestar una parte cambia el aviso: no puede seguir pidiendo la que ya está tomada.
+        app.repo.contestar(pilar, hora, listOf(ids[0]), Estado.TOMADA)
+        app.avisos.procesar()
+        assertEquals("Dos: 1 comprimido · Tres: 1 comprimido", tomas().single().notification.extras.getString("android.text"))
+
         // Botón de la notificación.
         val accion = shadowOf(n.actions[0].actionIntent).savedIntent
         Notificaciones.contestar(app, Intent(accion)); Notificaciones.contestar(app, Intent(accion))

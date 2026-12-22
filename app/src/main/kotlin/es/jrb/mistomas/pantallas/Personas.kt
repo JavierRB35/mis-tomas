@@ -35,6 +35,7 @@ import es.jrb.mistomas.ui.Pantalla
 import es.jrb.mistomas.ui.Titulo
 import es.jrb.mistomas.ui.colores
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -88,7 +89,10 @@ fun PantallaPersona(id: Long, primera: Boolean, onHecho: (Long) -> Unit, onVolve
     var color by rememberSaveable { mutableIntStateOf(0) }
     var foto by rememberSaveable { mutableStateOf<String?>(null) }
     var cargado by rememberSaveable { mutableStateOf(false) }
+    var guardando by rememberSaveable { mutableStateOf(false) }
     var borrar by rememberSaveable { mutableStateOf(false) }
+    // Si la pantalla se recreó mientras se guardaba (al girar el teléfono), ya está guardado.
+    LaunchedEffect(Unit) { if (guardando && !primera) onVolver?.invoke() }
     LaunchedEffect(id) {
         val p = app.repo.paciente(id)
         original = p
@@ -101,11 +105,13 @@ fun PantallaPersona(id: Long, primera: Boolean, onHecho: (Long) -> Unit, onVolve
         when { primera -> "¿Quién va a usar la aplicación?"; id == 0L -> "Nueva persona"; else -> "Datos de la persona" }, onVolver,
         pie = {
             BotonGrande("Guardar", {
+                if (guardando) return@BotonGrande
+                guardando = true
                 alcance.launch {
                     val p = (original ?: Paciente(nombre = "")).copy(nombre = nombre.trim(), color = color, foto = foto)
-                    onHecho(app.repo.guardarPaciente(p))
+                    onHecho(app.alcance.async { app.repo.guardarPaciente(p) }.await())
                 }
-            }, activo = nombre.isNotBlank() && cargado)
+            }, activo = nombre.isNotBlank() && cargado && !guardando)
         },
     ) {
         if (primera) Text("Escriba el nombre de la persona que toma las medicinas. Después podrá añadir a más personas.", style = Letra.texto)
@@ -117,7 +123,7 @@ fun PantallaPersona(id: Long, primera: Boolean, onHecho: (Long) -> Unit, onVolve
     }
     if (borrar) Dialogo(
         "¿Borrar a ${original?.nombre}?", "Se borrarán sus medicinas y todo su historial. No se puede recuperar, salvo que tenga una copia guardada.",
-        "Borrar todo", { borrar = false; alcance.launch { app.repo.borrarPaciente(id); onHecho(0) } }, "No borrar", { borrar = false }, colores.peligro,
+        "Borrar todo", { borrar = false; alcance.launch { app.alcance.launch { app.repo.borrarPaciente(id) }.join(); onHecho(0) } }, "No borrar", { borrar = false }, colores.peligro,
     )
 }
 

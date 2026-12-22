@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.lifecycleScope
 import es.jrb.mistomas.TomaViewModel
 import es.jrb.mistomas.data.Estado
 import es.jrb.mistomas.pantallas.CabeceraPersona
@@ -21,11 +22,14 @@ import es.jrb.mistomas.pantallas.PantallaHecho
 import es.jrb.mistomas.pantallas.PantallaToma
 import es.jrb.mistomas.pantallas.sentir
 import es.jrb.mistomas.ui.TemaMisTomas
-import java.time.Duration
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Pantalla que salta a la hora, también con el teléfono bloqueado. Sólo permite contestar: nada de ajustes. */
 class AvisoActivity : ComponentActivity() {
     private val vm: TomaViewModel by viewModels()
+    private var apagado: Job? = null
     private var preferido by mutableLongStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,7 +37,7 @@ class AvisoActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) @Suppress("DEPRECATION")
             window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        mantenerEncendida()
         preferido = intent.getLongExtra(Notificaciones.PACIENTE, 0)
         setContent {
             TemaMisTomas {
@@ -44,13 +48,13 @@ class AvisoActivity : ComponentActivity() {
                 val h = hecho
                 val lista = sonando
                 // Si coinciden dos personas, primero la del aviso y luego la otra, cada una con su nombre y color.
-                val turno = lista?.let { l -> l.firstOrNull { it.first.id == preferido } ?: l.firstOrNull() }
+                val turno = lista?.let { l -> l.firstOrNull { it.paciente.id == preferido } ?: l.firstOrNull() }
                 when {
-                    h != null -> PantallaHecho(h, { lista?.firstOrNull { it.first.id == h.deshacer.pacienteId }?.let { CabeceraPersona(it.first) } }, vm::deshacer, vm::cerrarHecho)
+                    h != null -> PantallaHecho(h, { CabeceraPersona(h.paciente) }, vm::deshacer, vm::cerrarHecho)
                     turno != null -> {
                         val (p, b) = turno
                         PantallaToma(
-                            b, Duration.between(b.hora, app().repo.ahoraDe(p)).toMinutes() >= 30, ajustes.posponerMin, { CabeceraPersona(p) },
+                            p.id, b, app().repo.ahoraDe(p), ajustes.posponerMin, { CabeceraPersona(p) },
                             onTomar = { sentir(vista, ajustes); vm.contestar(p, b.hora, it, Estado.TOMADA) },
                             onPosponer = { vm.posponer(p, b.hora, it) },
                             onOmitir = { sentir(vista, ajustes); vm.contestar(p, b.hora, it, Estado.OMITIDA) },
@@ -62,10 +66,18 @@ class AvisoActivity : ComponentActivity() {
         }
     }
 
+    /** Dos minutos y se apaga: si nadie la ve de noche, no debe agotar la batería. Cada repetición la vuelve a encender. */
+    private fun mantenerEncendida() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        apagado?.cancel()
+        apagado = lifecycleScope.launch { delay(120_000); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
     private fun app() = application as es.jrb.mistomas.App
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        mantenerEncendida()
         preferido = intent.getLongExtra(Notificaciones.PACIENTE, 0)
     }
 }

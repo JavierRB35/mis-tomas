@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,8 +49,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); abrir = intent.getStringExtra("abrir") }
 }
 
-/** Pantallas que puede ver la persona. Todas las demás son del cuidador y se cierran solas al rato. */
-private val LIBRES = setOf("inicio", "yalatome", "selector", "historial/{modo}", "pedirpin", "actualizacion")
 private const val CIERRE_CUIDADOR_MS = 5 * 60_000L
 
 @Composable
@@ -78,7 +77,7 @@ fun MisTomas(vm: TomaViewModel, abrir: String?, onAbierto: () -> Unit) {
 
     NavHost(nav, "inicio") {
         composable("inicio") {
-            PantallaInicio(vm, e, { ir("selector") }, { ir("yalatome") }) { ir(if (ajustes.pin == null) "cuidador" else "pedirpin") }
+            PantallaInicio(vm, e, { ir("selector") }, { ir("yalatome") }, { ir("fiabilidad") }) { ir(if (ajustes.pin == null) "cuidador" else "pedirpin") }
         }
         composable("yalatome") { PantallaYaLaTome(e, ::volver) { ir("historial/ver") } }
         composable("selector") { PantallaSelector(e.pacientes, p.id, { vm.elegir(it.id); volver() }, ::volver) }
@@ -118,9 +117,11 @@ private fun PedirAvisos() {
 /** Si el cuidador se deja el modo abierto, al volver al cabo de un rato aparece la pantalla de la persona. */
 @Composable
 private fun CerrarCuidador(nav: NavHostController, inicio: () -> Unit) {
-    var salida by rememberSaveable { mutableStateOf(0L) }
+    var salida by rememberSaveable { mutableLongStateOf(0L) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { salida = SystemClock.elapsedRealtime() }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
-        if (salida != 0L && SystemClock.elapsedRealtime() - salida > CIERRE_CUIDADOR_MS && nav.currentDestination?.route !in LIBRES) inicio()
+        if (salida != 0L && SystemClock.elapsedRealtime() - salida > CIERRE_CUIDADOR_MS &&
+            // «cuidador» está debajo de todas sus pantallas: si sigue en la pila, el modo está abierto.
+            runCatching { nav.getBackStackEntry("cuidador") }.isSuccess) inicio()
     }
 }

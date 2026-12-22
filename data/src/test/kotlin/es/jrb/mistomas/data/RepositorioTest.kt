@@ -60,6 +60,71 @@ class RepositorioTest {
         assertEquals(0.5, repo.medicamento(pilar, m)!!.stock!!, 0.0)
     }
 
+    private suspend fun suena(p: Long) = repo.tomasCercanas(repo.paciente(p)!!).filter { Agenda.debeSonar(it, z, ahora.instante(z)) }
+
+    @Test fun `retirar o pausar calla lo que estaba sonando`() = runBlocking {
+        for (accion in listOf<suspend (Long) -> Unit>({ repo.retirar(pilar, it) }, { repo.pausar(pilar, it, null) })) {
+            a("22T08:00"); val m = alta(pilar, "Sintrom", 540); a("22T09:05"); repo.apuntarPasadas(pilar)
+            assertEquals(1, suena(pilar).size)
+            accion(m)
+            assertEquals(0, suena(pilar).size); assertNull(agenda(pilar).actual)
+            repo.retirar(pilar, m)
+        }
+    }
+
+    @Test fun `cambiar desde ahora no deja viva la dosis antigua`() = runBlocking {
+        val m = alta(pilar, "Sintrom", 540); a("22T09:05"); repo.apuntarPasadas(pilar)
+        val ficha = repo.medicamento(pilar, m)!!
+        repo.guardarMedicamento(ficha, pauta(540).copy(horas = listOf(HoraDosis(540, 0.5))), desdeManana = false)
+        assertEquals(0.5, agenda(pilar).actual!!.tomas.single().cantidad, 0.0)
+        repo.guardarMedicamento(ficha, pauta(840), desdeManana = false)
+        assertNull(agenda(pilar).actual)
+        assertEquals(14, agenda(pilar).siguiente!!.hora.hour)
+    }
+
+    @Test fun `una adelantada y deshecha no resucita tras cambiar la hora`() = runBlocking {
+        val m = alta(pilar, "Sintrom", 1260); a("22T20:10")
+        repo.deshacer(repo.contestar(pilar, LocalDateTime.parse("2026-12-22T21:00"), listOf(m), Estado.TOMADA)!!)
+        a("22T20:30"); repo.guardarMedicamento(repo.medicamento(pilar, m)!!, pauta(1320), desdeManana = false)
+        a("22T21:01"); assertNull(agenda(pilar).actual)
+        a("22T22:00"); assertEquals(22, agenda(pilar).actual!!.hora.hour)
+    }
+
+    @Test fun `reponer una retirada en pausa vuelve a avisar`() = runBlocking {
+        val m = alta(pilar, "Enalapril", 540); repo.pausar(pilar, m, null); repo.retirar(pilar, m)
+        repo.guardarMedicamento(repo.medicamento(pilar, m)!!.copy(archivado = false), pauta(540), desdeManana = false)
+        assertNotNull(agenda(pilar).siguiente)
+    }
+
+    @Test fun `caducada no se apunta, y posponer nunca promete de mas`() = runBlocking {
+        val m = alta(pilar, "Cada4", 540, 780); val h = LocalDateTime.parse("2026-12-22T09:00")
+        a("22T10:52"); assertTrue(repo.posponer(pilar, h, listOf(m), 10))
+        assertEquals(LocalDateTime.parse("2026-12-22T10:59").instante(z), agenda(pilar).actual!!.tomas.single().pospuestaHasta)
+        a("22T10:59"); assertFalse(repo.posponer(pilar, h, listOf(m), 10))
+        a("22T12:45"); assertNull(repo.contestar(pilar, h, listOf(m), Estado.TOMADA))
+    }
+
+    @Test fun `deshacer vuelve a recordar`() = runBlocking {
+        val m = alta(pilar, "Adiro", 540); a("22T09:40")
+        repo.deshacer(repo.contestar(pilar, LocalDateTime.parse("2026-12-22T09:00"), listOf(m), Estado.TOMADA)!!, 10)
+        val avisos = Agenda.avisos(pilar, repo.tomasCercanas(repo.paciente(pilar)!!), z, ahora.instante(z), 10, 0)
+        assertEquals(LocalDateTime.parse("2026-12-22T09:50").instante(z), avisos.first().instante)
+    }
+
+    @Test fun `tras recuperar una copia no se ofrece lo que quiza ya se tomo`() = runBlocking {
+        alta(pilar, "Adiro", 540); val copias = Copias(db, File("build/tmp/f2")); val texto = copias.crear("secreto1")
+        a("22T10:00"); copias.restaurar(CifradoCopia.descifrar(texto, "secreto1")); repo.cerrarTrasRestaurar()
+        val e = agenda(pilar)
+        assertNull(e.actual); assertEquals(1, e.sinMarcarHoy.size); assertEquals(23, e.siguiente!!.hora.dayOfMonth)
+    }
+
+    @Test fun `corregir la ficha no cambia el historial`() = runBlocking {
+        val m = alta(pilar, "Vieja", 540); a("23T10:00"); repo.apuntarPasadas(pilar)
+        repo.guardarMedicamento(repo.medicamento(pilar, m)!!.copy(nombre = "Nueva"), pauta(540), desdeManana = false)
+        val h = repo.historialUna(pilar, LocalDate.parse("2026-12-22"), LocalDate.parse("2026-12-23"))
+        assertEquals(listOf("Vieja", "Nueva"), h.map { it.medicamento.nombre })
+    }
+
     @Test fun `los pacientes no se mezclan`() = runBlocking {
         val m = alta(pilar, "Adiro", 540); alta(jose, "Metformina", 540); a("22T09:00")
         assertEquals(listOf("Adiro"), agenda(pilar).actual!!.tomas.map { it.medicamento.nombre })

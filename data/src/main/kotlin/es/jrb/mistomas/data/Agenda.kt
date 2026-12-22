@@ -30,6 +30,9 @@ data class Toma(
     val limite: LocalDateTime,
 )
 
+/** Si se atrasa el reloj, una pospuesta quedaría a horas de distancia: más allá del máximo posible, no cuenta. */
+fun Toma.pospuestaVigente(ahora: Long): Long? = pospuestaHasta?.takeIf { it <= ahora + Agenda.MAX_POSPONER_MIN * 60_000L }
+
 /** Todo lo que toca a la misma hora se presenta como un único bloque. */
 data class Bloque(val hora: LocalDateTime, val tomas: List<Toma>)
 
@@ -50,6 +53,7 @@ data class EstadoAgenda(
 object Agenda {
     /** Antes de la hora, cuánto se deja adelantar la confirmación. Más pronto, «todavía no toca». */
     val MARGEN_ANTES: Duration = Duration.ofMinutes(60)
+    const val MAX_POSPONER_MIN = 20 // Se ofrecen 10 o 15; con algo de holgura.
     val MARGEN_DESPUES: Duration = Duration.ofHours(6)
 
     fun horasCada(cadaHoras: Int, primera: Int, cantidad: Double): List<HoraDosis> {
@@ -103,12 +107,16 @@ object Agenda {
             horas.mapIndexedNotNull { i, t ->
                 if (t >= hasta) return@mapIndexedNotNull null
                 val r = regs[t]
+                val pasada = r != null && (r.estado != Estado.PENDIENTE || r.cerrada || t.toLocalDate() < ahora.toLocalDate())
                 Toma(
-                    medicamento = m, prevista = t,
+                    medicamento = if (!pasada) m else m.copy(
+                        nombre = r?.nombre ?: m.nombre, principioActivo = r?.principioActivo ?: m.principioActivo, unidad = r?.unidad ?: m.unidad,
+                    ),
+                    prevista = t,
                     cantidad = r?.cantidad ?: prev.getValue(t),
                     estado = r?.estado ?: Estado.PENDIENTE,
                     real = r?.real?.hora(), pospuestaHasta = r?.pospuestaHasta, vecesPospuesta = r?.vecesPospuesta ?: 0,
-                    limite = limite(t, horas.getOrNull(i + 1)),
+                    limite = if (r?.cerrada == true) t else limite(t, horas.getOrNull(i + 1)),
                 )
             }
         }.sortedWith(compareBy({ it.prevista }, { it.medicamento.nombre.lowercase() }))
@@ -133,7 +141,7 @@ object Agenda {
             siguiente = bloque(pendientes.filter { it.prevista > ahora }),
             hoy = hoy,
             ultimaTomada = tomas.filter { it.estado == Estado.TOMADA }.maxByOrNull { it.real ?: it.prevista },
-            sinMarcarHoy = hoy.filter { it.estado == Estado.PENDIENTE && ahora >= it.limite },
+            sinMarcarHoy = hoy.filter { it.estado == Estado.PENDIENTE && it.prevista <= ahora && ahora >= it.limite && !it.medicamento.archivado },
         )
     }
 
@@ -147,7 +155,7 @@ object Agenda {
      */
     fun avisos(pacienteId: Long, tomas: List<Toma>, zona: ZoneId, ahora: Long, repetirMin: Int, repeticiones: Int): List<Aviso> =
         tomas.filter { it.estado == Estado.PENDIENTE }.flatMap { t ->
-            val base = t.pospuestaHasta ?: t.prevista.instante(zona)
+            val base = t.pospuestaVigente(ahora) ?: t.prevista.instante(zona)
             val fin = t.limite.instante(zona)
             (0..repeticiones).map { base + it * repetirMin * 60_000L }
                 .filter { it > ahora && it < fin }
@@ -157,7 +165,11 @@ object Agenda {
     /** ¿Este bloque tiene que sonar ahora? Falso si está contestado, pospuesto a más tarde o caducado. */
     fun debeSonar(t: Toma, zona: ZoneId, ahora: Long): Boolean =
         t.estado == Estado.PENDIENTE && ahora < t.limite.instante(zona) &&
-            ahora >= (t.pospuestaHasta ?: t.prevista.instante(zona))
+            ahora >= maxOf(t.pospuestaVigente(ahora) ?: 0, t.prevista.instante(zona))
+
+    /** Cuánto se puede posponer sin que el recordatorio caiga cuando la toma ya no se ofrece. Null si ya no cabe. */
+    fun posponerHasta(limite: LocalDateTime, zona: ZoneId, ahora: Long, minutos: Int): Long? =
+        minOf(ahora + minutos * 60_000L, limite.instante(zona) - 60_000).takeIf { it >= ahora + 60_000 }
 
     /** Días que durará lo que queda en casa, según la pauta vigente. Null si no se cuenta. */
     fun diasDeStock(m: Medicamento, pautas: List<Pauta>, pausas: List<Pausa>, ahora: LocalDateTime): Int? {

@@ -1,6 +1,7 @@
 package es.jrb.mistomas.pantallas
 
 import android.app.TimePickerDialog
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,6 +68,7 @@ fun PantallaCuidador(p: Paciente, ir: (String) -> Unit, onSalir: () -> Unit) {
     Pantalla("Medicinas de ${p.nombre}", cabecera = { CabeceraPersona(p, "Modo cuidador", { ir("selector") }) }, pie = { BotonGrande("Terminar", onSalir) }) {
         val activas = fichas?.filter { !it.medicamento.archivado }.orEmpty()
         for (f in activas) FichaMedicina(p, f) { ir("medicina/${f.medicamento.id}") }
+        AvisoTelefono { ir("fiabilidad") }
         BotonGrande("+ Añadir una medicina", { ir("editar/0") })
         Titulo("Más opciones")
         FilaMenu("Historial", "Ver, corregir y guardar para el médico") { ir("historial/cuidador") }
@@ -102,6 +105,7 @@ fun PantallaMedicina(p: Paciente, id: Long, onEditar: () -> Unit, onVolver: () -
     val f = fichas?.find { it.medicamento.id == id }
     var pausar by rememberSaveable { mutableStateOf(false) }
     var retirar by rememberSaveable { mutableStateOf(false) }
+    BackHandler(pausar) { pausar = false }
     if (pausar) {
         val hoy = app.repo.ahoraDe(p).toLocalDate()
         fun hacer(hasta: LocalDate?) { pausar = false; app.alcance.launch { app.repo.pausar(p.id, id, hasta) } }
@@ -127,7 +131,7 @@ fun PantallaMedicina(p: Paciente, id: Long, onEditar: () -> Unit, onVolver: () -
     }
     if (retirar) Dialogo(
         "¿Ya no toma ${f?.medicamento?.nombre}?", "Dejará de avisar. Lo que ya está en el historial se conserva.",
-        "Retirarla", { retirar = false; alcance.launch { app.repo.retirar(p.id, id); onVolver() } }, "No, seguir", { retirar = false }, colores.peligro,
+        "Retirarla", { retirar = false; alcance.launch { app.alcance.launch { app.repo.retirar(p.id, id) }.join(); onVolver() } }, "No, seguir", { retirar = false }, colores.peligro,
     )
 }
 
@@ -164,15 +168,15 @@ fun PantallaEditar(p: Paciente, id: Long, onHecho: () -> Unit, onVolver: () -> U
     var activo by rememberSaveable { mutableStateOf("") }
     var foto by rememberSaveable { mutableStateOf<String?>(null) }
     var forma by rememberSaveable { mutableStateOf(Forma.REDONDA) }
-    var color by rememberSaveable { mutableStateOf(0) }
+    var color by rememberSaveable { mutableIntStateOf(0) }
     var unidad by rememberSaveable { mutableStateOf(Unidad.COMPRIMIDO) }
     var comida by rememberSaveable { mutableStateOf(Comida.INDIFERENTE) }
     var notas by rememberSaveable { mutableStateOf("") }
     var horas by rememberSaveable(saver = guardaHoras) { mutableStateOf(emptyList()) }
     var cada by rememberSaveable { mutableStateOf<Int?>(null) }
     var dias by rememberSaveable { mutableStateOf(Dias.TODOS) }
-    var semana by rememberSaveable { mutableStateOf(0) }
-    var cadaDias by rememberSaveable { mutableStateOf(2) }
+    var semana by rememberSaveable { mutableIntStateOf(0) }
+    var cadaDias by rememberSaveable { mutableIntStateOf(2) }
     var ancla by rememberSaveable { mutableStateOf("") }
     var contar by rememberSaveable { mutableStateOf(false) }
     var stock by rememberSaveable { mutableStateOf("") }
@@ -180,7 +184,10 @@ fun PantallaEditar(p: Paciente, id: Long, onHecho: () -> Unit, onVolver: () -> U
     var avisoDias by rememberSaveable { mutableStateOf("7") }
     var elegirForma by rememberSaveable { mutableStateOf(false) }
     var preguntarCuando by rememberSaveable { mutableStateOf(false) }
-    var guardando by remember { mutableStateOf(false) }
+    var guardando by rememberSaveable { mutableStateOf(false) }
+    var salir by rememberSaveable { mutableStateOf(false) }
+    // Si la pantalla se recreó mientras se guardaba (al girar el teléfono), ya está guardada: no repetirla.
+    LaunchedEffect(Unit) { if (guardando) onHecho() }
 
     LaunchedEffect(id) {
         otras = app.repo.medicamentos(p.id)
@@ -229,8 +236,9 @@ fun PantallaEditar(p: Paciente, id: Long, onHecho: () -> Unit, onVolver: () -> U
             pacienteId = p.id, medicamentoId = id, horas = horas.sortedBy { it.minuto }, cadaHoras = cada, dias = dias,
             diasSemana = if (dias == Dias.SEMANA) semana else 127, cadaDias = if (dias == Dias.CADA_N) cadaDias else 1, ancla = ancla, desde = "",
         )
+        val tocado = id == 0L || contar != (original?.medicamento?.stock != null) || stock != stockInicial
         alcance.launch {
-            app.repo.guardarMedicamento(m, pauta, manana, stockTocado = id == 0L || contar != (original?.medicamento?.stock != null) || stock != stockInicial)
+            app.alcance.launch { app.repo.guardarMedicamento(m, pauta, manana, tocado) }.join()
             onHecho()
         }
     }
@@ -243,6 +251,12 @@ fun PantallaEditar(p: Paciente, id: Long, onHecho: () -> Unit, onVolver: () -> U
         TimePickerDialog(context, { _, h, m -> onHora(h * 60 + m) }, inicial / 60, inicial % 60, true).show()
     fun ponerHora(min: Int) { cada = null; if (horas.none { it.minuto == min }) horas = (horas + HoraDosis(min, horas.lastOrNull()?.cantidad ?: 1.0)).sortedBy { it.minuto } }
 
+    val ficha = listOf(nombre, activo, foto, forma, color, unidad, comida, notas, horas, cada, dias, semana, cadaDias, contar, stock, avisoDias).toString()
+    var fichaInicial by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(cargado) { if (cargado && fichaInicial.isEmpty()) fichaInicial = ficha }
+    val intentarSalir = { if (ficha == fichaInicial || fichaInicial.isEmpty()) onVolver() else salir = true }
+    BackHandler { if (elegirForma) elegirForma = false else intentarSalir() }
+
     if (elegirForma) {
         Pantalla("¿Cómo es?", { elegirForma = false }, pie = { BotonGrande("Listo", { elegirForma = false }) }) {
             for ((f, n) in NOMBRES_FORMA) Opcion(n, f == forma, { if (f != forma) { forma = f; unidad = UNIDADES.getValue(f) } }) { DibujoMedicina(f.figura(), color, tamano = 56.dp) }
@@ -253,7 +267,7 @@ fun PantallaEditar(p: Paciente, id: Long, onHecho: () -> Unit, onVolver: () -> U
     }
 
     Pantalla(
-        if (id == 0L) "Añadir una medicina" else "Cambiar la medicina", onVolver, { CabeceraPersona(p, "Modo cuidador") },
+        if (id == 0L) "Añadir una medicina" else "Cambiar la medicina", intentarSalir, { CabeceraPersona(p, "Modo cuidador") },
         pie = { BotonGrande(falta ?: "Guardar", { if (pautaCambiada()) preguntarCuando = true else guardar(false) }, activo = falta == null && listo && !guardando) },
     ) {
         Campo("Nombre, como viene en la caja", nombre, { nombre = it })
@@ -322,6 +336,7 @@ fun PantallaEditar(p: Paciente, id: Long, onHecho: () -> Unit, onVolver: () -> U
             Campo("Avisar cuando queden para estos días", avisoDias, { avisoDias = it }, teclado = KeyboardType.Number)
         }
     }
+    if (salir) Dialogo("¿Salir sin guardar?", "Se perderá lo que ha escrito.", "Seguir aquí", { salir = false }, "Salir sin guardar", { salir = false; onVolver() })
     if (preguntarCuando) Dialogo(
         "¿Desde cuándo?", "Si hoy ya ha tomado alguna, lo más seguro es empezar mañana con el cambio: así no se repite ninguna toma.",
         "Desde mañana", { preguntarCuando = false; guardar(true) }, "Desde ahora mismo", { preguntarCuando = false; guardar(false) },

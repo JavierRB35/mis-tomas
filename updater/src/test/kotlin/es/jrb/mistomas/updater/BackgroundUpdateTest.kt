@@ -86,6 +86,7 @@ class BackgroundUpdateTest {
     }
 
     @Test fun `un fallo de red es silencioso y pide repetir`() {
+        server.serve("/version.json", ByteArray(0), status = 500)
         assertFalse(run(metered = false))
         assertTrue(shown().isEmpty())
         assertEquals(UpdateState.Idle, updater.state.value)

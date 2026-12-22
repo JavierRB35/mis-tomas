@@ -18,7 +18,7 @@ data class Resumen(val medicamento: Medicamento, val previstas: Int, val tomadas
 }
 
 object Informe {
-    fun resumen(tomas: List<Toma>): List<Resumen> = tomas.groupBy { it.medicamento.id }.values.map { l ->
+    fun resumen(tomas: List<Toma>): List<Resumen> = tomas.groupBy { it.medicamento.id to it.medicamento.nombre }.values.map { l ->
         Resumen(
             l.first().medicamento, l.size, l.count { it.estado == Estado.TOMADA },
             l.count { it.estado == Estado.OMITIDA }, l.count { it.estado == Estado.PENDIENTE },
